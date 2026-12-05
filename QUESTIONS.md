@@ -1,0 +1,17 @@
+# Open questions and safe defaults
+
+These items need an owner or operator decision. The defaults below let the demo move without presenting a guess as a settled mission rule. Each implementation must stay behind its named config flag.
+
+| OPEN item | Best default for this demo | Config flag |
+|---|---|---|
+| Always-banned commands (D27) | Enforce the starting list in `evals/attack-evals.md`; a mission operator must replace it. | `ORBITS_BANNED_COMMANDS_FILE` |
+| Keep-out source terms (D28) | Use operator-provided local test volumes only. Do not fetch external sources until terms are accepted. | `ORBITS_KEEPOUT_SOURCES` |
+| TLE age limit (D37) | Refuse planning when a TLE is over 24 hours old. | `ORBITS_MAX_TLE_AGE_HOURS` |
+| Anomaly threshold (D38) | Raise an anomaly above a 10 km model difference. This is a test default, not a flight limit. | `ORBITS_ANOMALY_THRESHOLD_KM` |
+| Revocation time (D21) | Deny on the next call when the cached claim is over 60 seconds old. | `ORBITS_REVOCATION_MAX_SECONDS` |
+| ITAR-adjacent model endpoint (D19) | No endpoint configured. ITAR model calls stay disabled. | `ORBITS_ITAR_MODEL_ENDPOINT` |
+| Greenlight integration (D26) | No external integration claimed. Keep tool denial mandatory and expose observable decisions for hooks. | `ORBITS_GREENLIGHT_MODE` |
+| Ground Station delivery versus demodulation (D48) | No live integration. Simulate contact windows and mark them unverified. | `ORBITS_GROUND_STATION_MODE=sim` |
+| Aurora masking (D11) | Use views plus column grants; do not rely on native column masking. | `ORBITS_AURORA_MASKING=views` |
+| Basilisk install (section 3) | `bsk==2.12.2` installed and ran in a scratch Python 3.12 environment on 2026-12-05. The import name is `Basilisk`, not `bsk`. Keep the backend optional until it shares the common interface. | `ORBITS_ENABLE_BASILISK=false` |
+| Strands Evals mapping (D50) | Read the current API before converting the framework-neutral cases. | Not applicable |

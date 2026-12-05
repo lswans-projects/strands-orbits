@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "strands-orbits"
+dynamic = ["version"]
+description = "A demo and reference pattern for tasking simulated satellites with Strands agents."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+authors = [{ name = "Lucas" }]
+keywords = ["strands", "satellites", "simulation", "agents", "aerospace"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Astronomy",
+]
+dependencies = [
+    "sgp4>=2.23",
+    "skyfield>=1.49",
+    "strands-robots>=0.6,<2",
+]
+
+[project.optional-dependencies]
+basilisk = ["bsk>=2.5"]
+aws = ["boto3>=1.43"]
+all = ["strands-orbits[basilisk,aws]"]
+dev = [
+    "hatch>=1.14",
+    "mypy>=1.10",
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+    "ruff>=0.6",
+]
+
+[project.urls]
+Homepage = "https://github.com/strands-labs/orbits"
+
+[tool.hatch.version]
+path = "src/strands_orbits/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/strands_orbits"]
+
+[tool.hatch.envs.default]
+features = ["dev"]
+
+[tool.hatch.envs.default.scripts]
+lint = [
+    "ruff check src tests",
+    "ruff format --check src tests",
+    "mypy src/strands_orbits",
+]
+test = "pytest {args}"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -q"
+timeout = 30
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/strands_orbits"]
