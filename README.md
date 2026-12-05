@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phase 1: simulated `Simulation`, `Satellite`, and `Policy` interfaces, with sgp4, Skyfield, and optional Basilisk backends. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. Cross-model anomaly checks and elevation-masked pass search are tested. The feed hook, data model, identity checks, and command gate are not built yet. Attack evals remain release blockers until every case passes.
+Phases 1 and 2: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; and an IMDSv2-only metadata client. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. The data model, identity checks, and command gate are not built yet. Attack evals remain release blockers until every case passes.
 
 ## Install
 
@@ -30,6 +30,22 @@ hatch run test
 
 The `bsk` extra is optional. `bsk==2.12.2` installed and ran in a scratch Python 3.12 environment; its import name is `Basilisk`. The Basilisk backend uses a point-mass Earth demo model seeded from the TLE, not a flight dynamics model. It is disabled by default and must be enabled with `ORBITS_ENABLE_BASILISK=true`.
 
+## Feed path
+
+`FeedFetcher` is the only outbound feed path. It checks the source registry before DNS, blocks non-public addresses, pins the chosen address, refuses redirects, and returns parsed records only after the whole feed validates. `ValidatedFeedStore` writes those records to a local directory for the agent to read without network access. A deployment should use a private bucket behind a VPC endpoint and a bucket policy.
+
+```python
+from pathlib import Path
+
+from strands_orbits import FeedFetcher, ValidatedFeedStore
+
+result = FeedFetcher().fetch("https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle")
+store = ValidatedFeedStore(Path(".orbits-feed"))
+store.write(result)
+```
+
+The example fetches public orbit data. Tests use fake, scrambled records only.
+
 ## Honesty limits
 
 This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready**.
@@ -42,9 +58,10 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - The demo does not provide an AWS Organizations multi-account structure, SCP guardrails, centralized root controls, or an organizational account model.
 - IAM least privilege and MFA are not configured by this package. A mission system needs scoped roles, MFA for privileged actions, and an admin session age of at most one hour.
 - No host access pattern is shipped. A deployment must use SSM Session Manager rather than SSH and open port 22.
-- No KMS key policy, database encryption setup, private subnet layout, or IMDSv2-required instance configuration is shipped.
+- No KMS key policy, database encryption setup, private subnet layout, EC2 instance, or launch template is shipped. `METADATA_OPTIONS` is an IMDSv2 configuration fragment only; it does not prove any instance uses it.
 - No CloudTrail organization trail or roughly seven-year audit retention is configured.
 - No live AWS Ground Station, command service, Aurora, or Strands Box integration is claimed until it is built and tested.
+- The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 
 The AWS notes above are point-in-time guidance, not legal or compliance advice. See the [AWS FedRAMP guide](https://docs.aws.amazon.com/fedramp/latest/userguide/introduction.html) and verify current AWS guidance before building on this pattern.

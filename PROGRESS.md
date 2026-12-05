@@ -25,8 +25,21 @@
 - SGP4-to-GCRS position and velocity match Skyfield exactly in the check script.
 - F1-F4 acceptance tests pass. Full suite: 18 tests passed. `hatch run lint` passed (ruff, format, mypy).
 - Independent Orekit comparison is pending: no JVM in this environment. Recorded in `QUESTIONS.md`; do not treat Skyfield agreement as independent truth.
+- Local commit `039c904`, no push.
+
+### Phase 2: feed hook and network boundary
+
+- Ran the phase baseline first: 18 tests passed.
+- Wrote A1-A5, B1-B5, and feed-store tests first. They failed on the missing feed interface.
+- Added strict TLE and OMM parsing, including checksum, fixed-column, epoch, length, pattern, record-count, and byte limits.
+- Added `SourceRegistry`, one `FeedFetcher` outbound path, no-redirect handling, private-address refusal, address pinning, and a TLS transport that connects to the pinned IP with the original Host and SNI.
+- Feed text is data. A rejected feed returns no records and invokes no sink or tool.
+- Added `ValidatedFeedStore`: the fetch path writes checked records, and the agent reads them without network access.
+- Added a local egress drop log and an IMDSv2-only metadata client with `HttpTokens=required` metadata options.
+- A1-A5 and B1-B5 pass in the local suite. B4/B5 are local checks, not proof of a deployed firewall, VPC flow logs, or instance metadata settings.
+- Full suite: 31 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
 ### Next
 
-- Phase 2: feed hook and strict TLE/OMM parser, source registry, no redirects, private-address blocking, address pinning. Evals A1-A5 and B1-B3.
+- Phase 3: Aurora schema skill, tag model, views and grants, name linter, and fake-data Aurora branch checks. Evals C1-C8 need database-backed tests where available; do not claim them from unit tests alone.
 - All other attack evals remain pending. No release claim is allowed.

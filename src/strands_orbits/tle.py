@@ -7,6 +7,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from .errors import TLEError
+from .text_security import validate_public_name
+
+
+def add_checksum(line_without_checksum: str) -> str:
+    if len(line_without_checksum) != 68:
+        raise TLEError("a TLE line body must be 68 characters")
+    total = 0
+    for char in line_without_checksum:
+        if char.isdigit():
+            total += int(char)
+        elif char == "-":
+            total += 1
+    return f"{line_without_checksum}{total % 10}"
 
 
 def _checksum_ok(line: str) -> bool:
@@ -28,6 +41,11 @@ class TLE:
     name: str = ""
 
     def __post_init__(self) -> None:
+        if self.name:
+            try:
+                validate_public_name(self.name, field="TLE name")
+            except ValueError as exc:
+                raise TLEError(str(exc)) from exc
         for label, line, prefix in (("line1", self.line1, "1 "), ("line2", self.line2, "2 ")):
             if len(line) != 69:
                 raise TLEError(f"TLE {label} must be 69 characters, got {len(line)}")

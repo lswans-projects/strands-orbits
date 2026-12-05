@@ -1,0 +1,44 @@
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+
+from strands_orbits import FeedFetcher, SourceRegistry, SourceSpec, TransportResponse, ValidatedFeedStore
+from tests.helpers import FAKE_TLE_LINE1, FAKE_TLE_LINE2
+
+
+class FeedStoreTest(unittest.TestCase):
+    def test_agent_reads_validated_records_from_local_store(self) -> None:
+        class Transport:
+            def request(self, request):
+                return TransportResponse(
+                    status=200,
+                    headers={},
+                    body=f"FAKE-SAT\n{FAKE_TLE_LINE1}\n{FAKE_TLE_LINE2}\n".encode(),
+                    remote_address="93.184.216.34",
+                )
+
+        registry = SourceRegistry([SourceSpec(host="feed.test")])
+        result = FeedFetcher(
+            registry=registry,
+            resolver=lambda host: ["93.184.216.34"],
+            transport=Transport(),
+        ).fetch("https://feed.test/tle")
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = ValidatedFeedStore(Path(directory))
+            path = store.write(result, fetched_at=datetime(2024, 1, 1, tzinfo=UTC))
+            stored = store.read(path)
+            self.assertEqual(stored.source_host, "feed.test")
+            self.assertEqual(stored.records[0].name, "FAKE-SAT")
+            self.assertEqual(stored.records[0].line1, FAKE_TLE_LINE1)
+
+    def test_store_refuses_paths_outside_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = ValidatedFeedStore(Path(directory))
+            with self.assertRaises(ValueError):
+                store.read(Path(directory).parent / "outside.json")
+
+
+if __name__ == "__main__":
+    unittest.main()
