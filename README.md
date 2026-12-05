@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phase 0: package scaffold, CI, and test baseline. The feed hook, data model, identity checks, command gate, and simulator backends are not built yet. Attack evals remain release blockers until every case passes.
+Phase 1: simulated `Simulation`, `Satellite`, and `Policy` interfaces, with sgp4, Skyfield, and optional Basilisk backends. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. Cross-model anomaly checks and elevation-masked pass search are tested. The feed hook, data model, identity checks, and command gate are not built yet. Attack evals remain release blockers until every case passes.
 
 ## Install
 
@@ -28,7 +28,7 @@ hatch run lint
 hatch run test
 ```
 
-The `bsk` extra is optional. `bsk==2.12.2` installed and ran in a scratch Python 3.12 environment; its import name is `Basilisk`. Keep Basilisk behind the common backend interface, and do not treat an unrun backend as a passed eval.
+The `bsk` extra is optional. `bsk==2.12.2` installed and ran in a scratch Python 3.12 environment; its import name is `Basilisk`. The Basilisk backend uses a point-mass Earth demo model seeded from the TLE, not a flight dynamics model. It is disabled by default and must be enabled with `ORBITS_ENABLE_BASILISK=true`.
 
 ## Honesty limits
 
@@ -37,6 +37,8 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - The package simulates only. It does not command real satellites.
 - All examples use fake, scrambled data. Real export-controlled data needs an approved boundary and review by an export-control office.
 - Position outputs are model estimates, not truth. They must name the model, TLE age, and error range. Old TLEs must be refused.
+- The error range is a demo planning envelope, not a covariance or guaranteed bound. Basilisk uses a point-mass Earth demo model. It is not an independent truth source.
+- Skyfield uses its built-in leap-second table and needs no network download. The SGP4-to-GCRS conversion matches Skyfield in the test suite. An independent Orekit reference check is still pending because this build environment has no JVM.
 - The demo does not provide an AWS Organizations multi-account structure, SCP guardrails, centralized root controls, or an organizational account model.
 - IAM least privilege and MFA are not configured by this package. A mission system needs scoped roles, MFA for privileged actions, and an admin session age of at most one hour.
 - No host access pattern is shipped. A deployment must use SSM Session Manager rather than SSH and open port 22.

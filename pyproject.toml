@@ -46,7 +46,7 @@ path = "src/strands_orbits/__init__.py"
 packages = ["src/strands_orbits"]
 
 [tool.hatch.envs.default]
-features = ["dev"]
+features = ["dev", "basilisk"]
 
 [tool.hatch.envs.default.scripts]
 lint = [
@@ -72,3 +72,7 @@ select = ["E", "F", "I", "B", "S", "UP", "SIM"]
 python_version = "3.12"
 strict = true
 files = ["src/strands_orbits"]
+
+[[tool.mypy.overrides]]
+module = ["Basilisk.*", "sgp4.*", "skyfield.*"]
+ignore_missing_imports = true
