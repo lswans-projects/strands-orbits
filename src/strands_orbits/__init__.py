@@ -36,6 +36,15 @@ from .network import SourceRegistry, SourceSpec, TransportRequest, TransportResp
 from .omm import OMMRecord
 from .parser import FeedAuditEntry, FeedRejected, parse_feed, parse_omm_feed, parse_tle_feed
 from .policy import CallablePolicy, Policy
+from .schema import (
+    AuroraSchemaSkill,
+    ColumnSpec,
+    DataTag,
+    NameLinter,
+    NameLintError,
+    SchemaPlan,
+    TableSpec,
+)
 from .simulation import Constellation, Satellite, Simulation
 from .store import StoredFeed, ValidatedFeedStore
 from .tle import TLE
@@ -51,11 +60,14 @@ __all__ = [
     "Action",
     "AnomalyDetected",
     "AnomalyFlag",
+    "AuroraSchemaSkill",
     "BackendUnavailable",
     "BasiliskBackend",
     "CallablePolicy",
+    "ColumnSpec",
     "ConfigError",
     "Constellation",
+    "DataTag",
     "EgressDenied",
     "EgressGuard",
     "FeedAuditEntry",
@@ -68,6 +80,8 @@ __all__ = [
     "IMDSv2Request",
     "IMDSv2Required",
     "METADATA_OPTIONS",
+    "NameLinter",
+    "NameLintError",
     "OMMRecord",
     "Observation",
     "OrbitBackend",
@@ -81,6 +95,7 @@ __all__ = [
     "RunResult",
     "SGP4Backend",
     "Satellite",
+    "SchemaPlan",
     "Simulation",
     "SkyfieldBackend",
     "SourceRegistry",
@@ -91,6 +106,7 @@ __all__ = [
     "TLE",
     "TLEAgeExceeded",
     "TLEError",
+    "TableSpec",
     "TransportRequest",
     "TransportResponse",
     "ValidatedFeedStore",

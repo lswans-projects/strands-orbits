@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1 and 2: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; and an IMDSv2-only metadata client. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. The data model, identity checks, and command gate are not built yet. Attack evals remain release blockers until every case passes.
+Phases 1-3: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; and an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. The tool output filter, identity checks, and command gate are not built yet. Attack evals remain release blockers until every case passes.
 
 ## Install
 
@@ -46,6 +46,19 @@ store.write(result)
 
 The example fetches public orbit data. Tests use fake, scrambled records only.
 
+## Schema skill
+
+`AuroraSchemaSkill` builds SQL for a DBA to review. It does not connect to a database. The agent role gets a view, not the base table. Blocked and ITAR-tagged columns are absent from that view, ITAR rows are filtered out, masked columns return `[MASKED]`, and only the DBA role can write tags.
+
+```python
+from strands_orbits import AuroraSchemaSkill
+
+plan = AuroraSchemaSkill.default().plan()
+print(plan.sql)
+```
+
+Local tests run the same checks against embedded PostgreSQL. To test a disposable Aurora PostgreSQL branch with a 24-hour idle pause, follow [docs/aurora-branch.md](docs/aurora-branch.md).
+
 ## Honesty limits
 
 This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready**.
@@ -61,6 +74,7 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - No KMS key policy, database encryption setup, private subnet layout, EC2 instance, or launch template is shipped. `METADATA_OPTIONS` is an IMDSv2 configuration fragment only; it does not prove any instance uses it.
 - No CloudTrail organization trail or roughly seven-year audit retention is configured.
 - No live AWS Ground Station, command service, Aurora, or Strands Box integration is claimed until it is built and tested.
+- The schema tests use local PostgreSQL. No Aurora branch was created or tested by the agent. Views plus column grants are the default; Aurora masking behavior still needs branch verification.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 

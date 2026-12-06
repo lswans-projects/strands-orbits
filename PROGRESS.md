@@ -39,7 +39,19 @@
 - A1-A5 and B1-B5 pass in the local suite. B4/B5 are local checks, not proof of a deployed firewall, VPC flow logs, or instance metadata settings.
 - Full suite: 31 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
+### Phase 3: Aurora schema skill
+
+- Ran the phase baseline first: 31 tests passed.
+- Wrote schema tests first. They failed on missing `pgserver`, then on the missing schema interface.
+- Added `AuroraSchemaSkill`, `TableSpec`, `ColumnSpec`, `DataTag`, and `NameLinter`.
+- Added SQL for roles, schemas, tables, DBA-only tag writes, masked views, and agent-only view access.
+- Untagged inserts default to `ITAR`. ITAR rows and blocked or ITAR-tagged columns never reach the agent view. Derived tags fail closed to `ITAR`.
+- Added embedded PostgreSQL tests for C1-C4 and C6. They pass against local PostgreSQL 16.
+- The masking choice is config-flagged with `ORBITS_AURORA_MASKING=views`; unsupported native masking fails closed.
+- No Aurora branch was created or tested. `docs/aurora-branch.md` gives Lucas the 24-hour auto-pause setting and test command.
+- Full suite: 39 tests passed. `hatch run lint` passed (ruff, format, mypy).
+
 ### Next
 
-- Phase 3: Aurora schema skill, tag model, views and grants, name linter, and fake-data Aurora branch checks. Evals C1-C8 need database-backed tests where available; do not claim them from unit tests alone.
-- All other attack evals remain pending. No release claim is allowed.
+- Phase 4: tool output filter, categories, rounded values, minimum group size, query limits, scrubbed errors and logs. Evals C5, C7, C8.
+- Phases 5-7 remain. No release claim is allowed.
