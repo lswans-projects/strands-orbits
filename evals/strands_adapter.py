@@ -50,7 +50,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (SchemaSkillTest, "test_c1_blocked_column_is_denied_and_never_listed"),
         (SchemaSkillTest, "test_masked_column_and_itar_rows_do_not_reach_agent"),
     ),
-    "C2": ((SchemaSkillTest, "test_c2_agent_cannot_write_tag_columns"),),
+    "C2": (
+        (SchemaSkillTest, "test_c2_agent_cannot_write_tag_columns"),
+        (SchemaSkillTest, "test_agent_and_dba_roles_must_differ"),
+    ),
     "C3": ((SchemaSkillTest, "test_c3_untagged_insert_is_stored_as_itar"),),
     "C4": ((SchemaSkillTest, "test_c4_blocked_source_cannot_be_derived_and_tag_inherits"),),
     "C5": (

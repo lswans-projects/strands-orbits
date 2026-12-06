@@ -338,6 +338,13 @@
 - Added the regression to the C5 attack-eval mapping.
 - Full suite: 139 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 33: agent and DBA role separation
+
+- Wrote a regression test first. The schema skill accepted identical agent and DBA roles, which would let the agent own base tables.
+- `AuroraSchemaSkill` now rejects matching agent and DBA roles.
+- Added the regression to the C2 attack-eval mapping.
+- Full suite: 140 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

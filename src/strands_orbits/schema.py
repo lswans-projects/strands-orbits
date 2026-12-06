@@ -233,6 +233,8 @@ class AuroraSchemaSkill:
         self.linter = linter or NameLinter()
         self.agent_role = self.linter.validate_table(agent_role)
         self.dba_role = self.linter.validate_table(dba_role)
+        if self.agent_role == self.dba_role:
+            raise NameLintError("agent and DBA roles must differ")
         requested_masking = masking or os.environ.get("ORBITS_AURORA_MASKING", "views")
         if requested_masking != "views":
             raise NameLintError("only view-based masking is implemented; native masking is not assumed")
