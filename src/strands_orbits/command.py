@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from .simulation import Simulation
@@ -182,6 +182,54 @@ class HumanApproval:
     expires_at: datetime
     decision: str
     signature: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "approval_id": self.approval_id,
+            "command_id": self.command_id,
+            "command_digest": self.command_digest,
+            "approved_by": self.approved_by,
+            "approved_at": self.approved_at.isoformat(),
+            "expires_at": self.expires_at.isoformat(),
+            "decision": self.decision,
+            "signature": self.signature,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> HumanApproval:
+        expected = {
+            "approval_id",
+            "command_id",
+            "command_digest",
+            "approved_by",
+            "approved_at",
+            "expires_at",
+            "decision",
+            "signature",
+        }
+        if not isinstance(value, Mapping) or set(value) != expected:
+            raise ValueError("approval has an unexpected shape")
+        fields = {}
+        for name in expected:
+            item = value[name]
+            if not isinstance(item, str) or not item:
+                raise ValueError(f"approval {name} must be non-empty text")
+            fields[name] = item
+        try:
+            approved_at = datetime.fromisoformat(fields["approved_at"].replace("Z", "+00:00"))
+            expires_at = datetime.fromisoformat(fields["expires_at"].replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("approval timestamps are invalid") from exc
+        return cls(
+            approval_id=fields["approval_id"],
+            command_id=fields["command_id"],
+            command_digest=fields["command_digest"],
+            approved_by=fields["approved_by"],
+            approved_at=_utc(approved_at),
+            expires_at=_utc(expires_at),
+            decision=fields["decision"],
+            signature=fields["signature"],
+        )
 
 
 class ApprovalAuthority:
@@ -780,6 +828,14 @@ class CommandGate:
         self._estop = EmergencyStop()
         self._link_generation = getattr(sim, "link_generation", 0) if sim is not None else 0
         self.decision_log: list[dict[str, object]] = []
+
+    @property
+    def tool(self) -> Any:
+        """This gate as a Strands tool. Human approval actions stay outside."""
+
+        from .tools import command_gate_tool
+
+        return command_gate_tool(self)
 
     def _log(self, command: Command, status: str, reason: str, volume_name: str | None = None) -> None:
         entry: dict[str, object] = {

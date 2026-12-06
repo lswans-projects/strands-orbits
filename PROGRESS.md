@@ -160,6 +160,16 @@
 - Added `ground_station_mode` to `OrbitsConfig`. Only `sim` is accepted; other values fail closed.
 - Full suite: 103 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 7: Strands agent tools
+
+- Wrote agent-tool tests first. `Simulation.tool`, `Satellite.tool`, and `CommandGate.tool` were missing.
+- Added lazy Strands tool properties using the installed Strands decorator.
+- Simulation and satellite tools expose only describe, observe, plan, and pass search. They expose no command action.
+- The gate tool submits through the existing command gate. It accepts human-signed approval JSON but exposes no approval, clearance, or direct-service action.
+- Added `HumanApproval.as_dict()` and a strict `from_mapping()` for signed approval transport.
+- Added direct tool calls and Strands `stream` invocation tests.
+- Full suite: 109 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

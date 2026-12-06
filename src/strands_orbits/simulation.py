@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import ClassVar, Protocol
+from typing import Any, ClassVar, Protocol
 
 from .backend import OrbitBackend, load_backend
 from .communication import CommunicationModel
@@ -110,6 +110,14 @@ class Simulation:
     @property
     def backend_name(self) -> str:
         return self.backend.name
+
+    @property
+    def tool(self) -> Any:
+        """This simulation as a Strands tool (imports strands on first use)."""
+
+        from .tools import simulation_tool
+
+        return simulation_tool(self)
 
     @property
     def satellites(self) -> Mapping[str, Satellite]:
@@ -421,6 +429,14 @@ class Satellite:
         cross_check: str | OrbitBackend | None = None,
     ) -> PositionEstimate:
         return self.sim.observe(self, when, cross_check=cross_check)
+
+    @property
+    def tool(self) -> Any:
+        """This satellite as a Strands tool (imports strands on first use)."""
+
+        from .tools import satellite_tool
+
+        return satellite_tool(self)
 
     def act(self, action: Action | Mapping[str, object] | str, **parameters: object) -> Action:
         if isinstance(action, str):

@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 103 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
+Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 109 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
 
 ## Install
 
@@ -174,6 +174,20 @@ npm run test:ui
 ```
 
 These checks open local files only. They do not test a deployed service or prove simulator accuracy against independent truth. The report remains readable with JavaScript disabled.
+
+## Strands agent tools
+
+`Simulation.tool`, `Satellite.tool`, and `CommandGate.tool` expose simulation-only Strands tools. Simulation and satellite tools only describe, observe, plan, and find passes. They do not expose an action verb. The gate tool submits commands through the same approval, safety, and link checks as the Python API.
+
+```python
+from strands_orbits import CommandGate, ManifestRegistry, Simulation
+
+sim = Simulation()
+gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+tools = [sim.tool, gate.tool]
+```
+
+A maneuver returns `denied` without a human-signed approval. A human can create an approval with `gate.approvals.approve(...)`, serialize it with `approval.as_dict()`, and pass it to the gate tool as `approval_json`. The approval is bound to the full command content. The tool does not expose approval creation, e-stop clearance, or direct service access.
 
 ## Native CloudFormation templates
 

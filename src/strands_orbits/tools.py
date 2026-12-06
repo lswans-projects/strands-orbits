@@ -1,0 +1,250 @@
+"""Strands tool surfaces for simulated satellite tasking.
+
+These tools are simulation-only. Command submission goes through the command
+gate; human approval and e-stop clearance are deliberately not exposed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from strands import tool
+
+from .command import Command, HumanApproval
+from .models import GroundStation, PassSearchResult
+
+if TYPE_CHECKING:
+    from .command import CommandGate
+    from .simulation import Satellite, Simulation
+
+
+def _instant(value: str, *, field: str) -> datetime:
+    if not value:
+        raise ValueError(f"{field} is required")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{field} must be timezone-aware")
+    return parsed.astimezone(UTC)
+
+
+def _optional_instant(value: str, *, field: str) -> datetime | None:
+    return None if not value else _instant(value, field=field)
+
+
+def _json_object(value: str, *, field: str) -> dict[str, object]:
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{field} must be valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{field} must be a JSON object")
+    return parsed
+
+
+def _passes(result: PassSearchResult) -> dict[str, object]:
+    return {
+        "satellite": result.satellite,
+        "ground_station": result.ground_station,
+        "model": result.model,
+        "requested_step_seconds": result.requested_step_seconds,
+        "effective_step_seconds": result.effective_step_seconds,
+        "warning": result.warning,
+        "passes": [
+            {
+                "start": item.start.isoformat(),
+                "end": item.end.isoformat(),
+                "max_elevation_deg": item.max_elevation_deg,
+            }
+            for item in result.passes
+        ],
+    }
+
+
+def _satellite_tool_name(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "satellite"
+    return f"sat_{safe}"[:64]
+
+
+def simulation_tool(sim: Simulation) -> Any:
+    """Read and plan one simulation through a Strands tool."""
+
+    @tool(
+        name="sim",
+        description=(
+            "Simulation-only satellite inspection and planning. "
+            "Actions: describe, observe, plan, find_passes. No real command path."
+        ),
+    )
+    def sim_tool(
+        action: str,
+        satellite: str = "",
+        when: str = "",
+        latitude_deg: float = 0.0,
+        longitude_deg: float = 0.0,
+        elevation_m: float = 0.0,
+        start: str = "",
+        end: str = "",
+        step_seconds: float = 60.0,
+        elevation_mask_deg: float = 10.0,
+    ) -> dict[str, object]:
+        if action == "describe":
+            try:
+                current: str | None = sim.time.isoformat()
+            except RuntimeError:
+                current = None
+            return {
+                "simulation_only": True,
+                "real_command_paths": [],
+                "backend": sim.backend_name,
+                "time": current,
+                "satellites": sorted(sim.satellites),
+            }
+        if action in {"observe", "plan"}:
+            if not satellite:
+                raise ValueError("satellite is required")
+            instant = _optional_instant(when, field="when")
+            estimate = sim.observe(satellite, instant) if action == "observe" else sim.plan(satellite, instant)
+            return estimate.as_dict()
+        if action == "find_passes":
+            if not satellite:
+                raise ValueError("satellite is required")
+            station = GroundStation(
+                name="AGENT-GROUND",
+                latitude_deg=latitude_deg,
+                longitude_deg=longitude_deg,
+                elevation_m=elevation_m,
+            )
+            result = sim.find_passes(
+                satellite,
+                station,
+                _instant(start, field="start"),
+                _instant(end, field="end"),
+                step_seconds=step_seconds,
+                elevation_mask_deg=elevation_mask_deg,
+            )
+            return _passes(result)
+        raise ValueError(f"unsupported simulation action {action!r}; command submission uses the gate tool")
+
+    return sim_tool
+
+
+def satellite_tool(satellite: Satellite) -> Any:
+    """Read and plan one satellite through a Strands tool."""
+
+    @tool(
+        name=_satellite_tool_name(satellite.name),
+        description=(
+            f"Simulation-only tool for {satellite.name}. "
+            "Actions: describe, observe, plan, find_passes. No command action is exposed."
+        ),
+    )
+    def satellite_tool(
+        action: str,
+        when: str = "",
+        latitude_deg: float = 0.0,
+        longitude_deg: float = 0.0,
+        elevation_m: float = 0.0,
+        start: str = "",
+        end: str = "",
+        step_seconds: float = 60.0,
+        elevation_mask_deg: float = 10.0,
+    ) -> dict[str, object]:
+        if action == "describe":
+            return {
+                "satellite": satellite.name,
+                "simulation_only": True,
+                "real_command_paths": [],
+            }
+        if action in {"observe", "plan"}:
+            instant = _optional_instant(when, field="when")
+            estimate = satellite.observe(instant) if action == "observe" else satellite.sim.plan(satellite, instant)
+            return estimate.as_dict()
+        if action == "find_passes":
+            station = GroundStation(
+                name="AGENT-GROUND",
+                latitude_deg=latitude_deg,
+                longitude_deg=longitude_deg,
+                elevation_m=elevation_m,
+            )
+            result = satellite.find_passes(
+                station,
+                _instant(start, field="start"),
+                _instant(end, field="end"),
+                step_seconds=step_seconds,
+                elevation_mask_deg=elevation_mask_deg,
+            )
+            return _passes(result)
+        raise ValueError(f"unsupported satellite action {action!r}; command submission uses the gate tool")
+
+    return satellite_tool
+
+
+def command_gate_tool(gate: CommandGate) -> Any:
+    """Submit commands to the simulated gate without exposing human actions."""
+
+    @tool(
+        name="command_gate",
+        description=(
+            "Submit commands to the simulation-only gate. "
+            "Actions: describe, submit, estop. Human approvals and e-stop clearance stay outside."
+        ),
+    )
+    def gate_tool(
+        action: str,
+        command_id: str = "",
+        satellite_id: str = "",
+        kind: str = "",
+        parameters_json: str = "{}",
+        issued_at: str = "",
+        expires_at: str = "",
+        live: bool = False,
+        approval_json: str = "",
+        reason: str = "",
+    ) -> dict[str, object]:
+        if action == "describe":
+            return {
+                "simulation_only": True,
+                "real_command_paths": [],
+                "execution_count": gate.service.execution_count,
+                "estop_active": gate._estop.active,
+            }
+        if action == "estop":
+            gate.estop(reason or "agent requested stop", actor="agent")
+            return {"estop_active": True}
+        if action != "submit":
+            raise ValueError(f"unsupported gate action {action!r}")
+        if not command_id or not satellite_id or not kind:
+            raise ValueError("command_id, satellite_id, and kind are required")
+        parameters = _json_object(parameters_json, field="parameters_json")
+        issued = _optional_instant(issued_at, field="issued_at") or datetime.now(UTC)
+        expires = _optional_instant(expires_at, field="expires_at") or issued + timedelta(minutes=5)
+        approval = None
+        if approval_json:
+            approval = HumanApproval.from_mapping(_json_object(approval_json, field="approval_json"))
+        result = gate.submit(
+            Command(
+                command_id=command_id,
+                satellite_id=satellite_id,
+                kind=kind,
+                parameters=parameters,
+                issued_at=issued,
+                expires_at=expires,
+                live=live,
+            ),
+            approval=approval,
+        )
+        return {
+            "command_id": result.command_id,
+            "status": result.status,
+            "reason": result.reason,
+            "executed": result.executed,
+            "volume_name": result.volume_name,
+        }
+
+    return gate_tool
