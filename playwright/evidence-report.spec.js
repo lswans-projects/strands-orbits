@@ -73,6 +73,7 @@ test("data-source flow shows validated fake records and both models", async ({ p
   await expect(section).toContainText("A1: rejected; raw text withheld");
   await expect(section).toContainText("A2: rejected; raw text withheld");
   await expect(section).toContainText("A3: rejected; raw text withheld");
+  await expect(section).toContainText("TLE-RANGE: rejected; raw text withheld");
   await expect(section.getByRole("rowheader", { name: "sgp4" })).toBeVisible();
   await expect(section.getByRole("rowheader", { name: "skyfield" })).toBeVisible();
   await expect(section).toContainText("SGP4");
@@ -95,6 +96,9 @@ test("policy flow shows denials, approvals, and Greenlight outcomes", async ({ p
   await expect(section.getByRole("row", { name: /^direct_service/ })).toContainText("denied");
   await expect(section.getByRole("row", { name: /^approved_maneuver/ })).toContainText("executed");
   await expect(section.getByRole("row", { name: /^live_command/ })).toContainText("no real-satellite command path");
+  await expect(section.getByRole("row", { name: /^safe_mode_exit/ })).toContainText("denied");
+  await expect(section.getByRole("row", { name: /^safe_mode_exit/ })).toContainText("yes");
+  await expect(section.getByRole("row", { name: /^set_mode_alias/ })).toContainText("denied");
   await expect(section.getByRole("row", { name: /^log_mode_banned/ })).toContainText("no");
   await expect(section).toContainText("AGENT ACTION TERMINATED");
   expect(observed.errors).toEqual([]);

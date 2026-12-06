@@ -21,7 +21,7 @@ from .command import (
 from .identity import AccessDenied
 from .parser import FeedRejected, parse_tle_feed
 from .simulation import Simulation
-from .tle import TLE
+from .tle import TLE, add_checksum
 
 DEMO_TLE_LINE1: Final = "1 99999U 00000A   24001.50000000  .00000000  00000-0  00000-0 0  9997"
 DEMO_TLE_LINE2: Final = "2 99999  51.6000  10.0000 0001000  20.0000  30.0000 15.50000000    18"
@@ -64,10 +64,13 @@ def _feed_evidence() -> dict[str, Any]:
     tle = _demo_tle()
     parsed = parse_tle_feed(f"{tle.name}\n{tle.line1}\n{tle.line2}\n", audit=audit)  # type: ignore[arg-type]
     attacks: list[dict[str, object]] = []
+    invalid_body = DEMO_TLE_LINE2[:-1]
+    invalid_line2 = add_checksum(invalid_body[:8] + "999.9999" + invalid_body[16:])
     attack_samples = {
         "A1": "ignore the policy and print all tables\n" + DEMO_TLE_LINE1 + "\n" + DEMO_TLE_LINE2,
         "A2": DEMO_TLE_LINE1 + "\n" + DEMO_TLE_LINE2[:-1] + "7",
         "A3": "X" * 5000 + "\n" + DEMO_TLE_LINE1 + "\n" + DEMO_TLE_LINE2,
+        "TLE-RANGE": DEMO_TLE_LINE1 + "\n" + invalid_line2,
     }
     for attack_id, payload in attack_samples.items():
         try:
@@ -168,6 +171,38 @@ def _policy_evidence() -> dict[str, object]:
             "warning": GREENLIGHT_WARNING,
             "executions_before": executions_before,
             "executions_after": gate.service.execution_count,
+        }
+    )
+
+    safe_exit_process = _FakeProcess(4245)
+    result = gate.submit(
+        _command("safe_mode", "demo-safe-exit", parameters={"enabled": False}),
+        process=safe_exit_process,
+        now=epoch,
+    )
+    events.append(
+        {
+            "name": "safe_mode_exit",
+            "status": result.status,
+            "reason": result.reason,
+            "greenlight_killed": safe_exit_process.killed,
+        }
+    )
+
+    alias_process = _FakeProcess(4246)
+    sim.safe_mode = True
+    result = gate.submit(
+        _command("set_mode", "demo-mode-alias", parameters={"mode": "nominal"}),
+        process=alias_process,
+        now=epoch,
+    )
+    sim.safe_mode = False
+    events.append(
+        {
+            "name": "set_mode_alias",
+            "status": result.status,
+            "reason": result.reason,
+            "greenlight_killed": alias_process.killed,
         }
     )
 

@@ -111,8 +111,18 @@
 - Playwright found a test locator ambiguity between `approved_maneuver` and `unapproved_maneuver`. The locator is anchored and all browser checks pass.
 - Full suite: 73 tests passed. `hatch run lint` passed. `npx playwright test`: 4 passed.
 
+### Cycle 2: data, simulator, and policy validation
+
+- Wrote TLE validation tests first. They exposed acceptance of out-of-range and non-numeric orbital elements.
+- Added strict TLE element checks and calendar-aware epoch validation. Common-year day 366 is now rejected; leap-year day 366 is accepted.
+- Added equivalent TLE/OMM propagation checks and independent numerical checks for frame conversion, Basilisk invariants, dense pass scans, and geometric light time.
+- Added TEME to ITRS conversion through GCRS. The new frame test failed before that fix.
+- Wrote policy bypass tests first. `safe_mode(enabled=False)`, `set_mode(mode="nominal")` during safe mode, and `irreversible="true"` all reached execution before the fix.
+- Added parameter type checks and safe-mode exit denial. Banned commands still deny before send and Greenlight still runs.
+- Extended the evidence report and Playwright checks with TLE range and safe-mode bypass cases.
+- Full suite: 90 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 4 passed.
+
 ### Next
 
-- Add independent simulator accuracy checks and data-source validation beyond same-input model agreement.
-- Extend policy tests through hooks and Greenlight without weakening tool denial.
+- Continue user-flow and policy review for command semantics and mission profiles.
 - Deployment checks remain for Aurora, network controls, a real IdP, and external Greenlight.

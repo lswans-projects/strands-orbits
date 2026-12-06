@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from calendar import isleap
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -32,6 +33,23 @@ def _checksum_ok(line: str) -> bool:
     return line[68].isdigit() and total % 10 == int(line[68])
 
 
+def _number(value: str, field: str) -> float:
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise TLEError(f"TLE {field} is not a number") from exc
+    if not math.isfinite(number):
+        raise TLEError(f"TLE {field} must be finite")
+    return number
+
+
+def _require_range(value: float, field: str, low: float, high: float, *, include_high: bool = False) -> None:
+    inside = low <= value <= high if include_high else low <= value < high
+    if not inside:
+        bracket = "inclusive" if include_high else "exclusive"
+        raise TLEError(f"TLE {field} is outside {low} to {high} ({bracket})")
+
+
 @dataclass(frozen=True)
 class TLE:
     """A checked TLE record with an optional public display name."""
@@ -58,22 +76,29 @@ class TLE:
         if not math.isfinite(self.mean_motion_rev_per_day) or self.mean_motion_rev_per_day <= 0:
             raise TLEError("TLE mean motion must be finite and greater than zero")
         _ = self.epoch
+        _require_range(self.inclination_deg, "inclination", 0.0, 180.0, include_high=True)
+        _require_range(self.eccentricity, "eccentricity", 0.0, 1.0)
+        _require_range(self.raan_deg, "RAAN", 0.0, 360.0)
+        _require_range(self.arg_perigee_deg, "argument of perigee", 0.0, 360.0)
+        _require_range(self.mean_anomaly_deg, "mean anomaly", 0.0, 360.0)
+        _require_range(self.mean_motion_rev_per_day, "mean motion", 0.0, 100.0)
 
     @property
     def epoch(self) -> datetime:
-        year_2digit = int(self.line1[18:20])
+        try:
+            year_2digit = int(self.line1[18:20])
+            day_of_year = float(self.line1[20:32])
+        except ValueError as exc:
+            raise TLEError("TLE epoch is not numeric") from exc
         year = 1900 + year_2digit if year_2digit >= 57 else 2000 + year_2digit
-        day_of_year = float(self.line1[20:32])
-        if not math.isfinite(day_of_year) or not 1.0 <= day_of_year < 367.0:
+        days_in_year = 366 if isleap(year) else 365
+        if not math.isfinite(day_of_year) or not 1.0 <= day_of_year < days_in_year + 1:
             raise TLEError(f"TLE epoch day is invalid: {self.line1[20:32]!r}")
         return datetime(year, 1, 1, tzinfo=UTC) + timedelta(days=day_of_year - 1.0)
 
     @property
     def mean_motion_rev_per_day(self) -> float:
-        try:
-            return float(self.line2[52:63])
-        except ValueError as exc:
-            raise TLEError("TLE mean motion is not a number") from exc
+        return _number(self.line2[52:63], "mean motion")
 
     @property
     def period_seconds(self) -> float:
@@ -81,23 +106,23 @@ class TLE:
 
     @property
     def inclination_deg(self) -> float:
-        return float(self.line2[8:16])
+        return _number(self.line2[8:16], "inclination")
 
     @property
     def raan_deg(self) -> float:
-        return float(self.line2[17:25])
+        return _number(self.line2[17:25], "RAAN")
 
     @property
     def eccentricity(self) -> float:
-        return float(f"0.{self.line2[26:33].strip()}")
+        return _number(f"0.{self.line2[26:33].strip()}", "eccentricity")
 
     @property
     def arg_perigee_deg(self) -> float:
-        return float(self.line2[34:42])
+        return _number(self.line2[34:42], "argument of perigee")
 
     @property
     def mean_anomaly_deg(self) -> float:
-        return float(self.line2[43:51])
+        return _number(self.line2[43:51], "mean anomaly")
 
     @classmethod
     def from_lines(cls, line1: str, line2: str, name: str = "") -> TLE:

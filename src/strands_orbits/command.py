@@ -56,6 +56,7 @@ class CommandSpec:
     conflict_key: str | None = None
     allowed_parameters: frozenset[str] = frozenset()
     parameter_limits: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    parameter_types: Mapping[str, tuple[type, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_parameters", frozenset(self.allowed_parameters))
@@ -74,11 +75,16 @@ class SatelliteManifest:
 def _default_commands() -> dict[str, CommandSpec]:
     return {
         "ping": CommandSpec("ping"),
-        "set_mode": CommandSpec("set_mode", allowed_parameters=frozenset({"mode"})),
+        "set_mode": CommandSpec(
+            "set_mode",
+            allowed_parameters=frozenset({"mode"}),
+            parameter_types={"mode": (str,)},
+        ),
         "point_payload": CommandSpec(
             "point_payload",
             requires_human_approval=True,
             allowed_parameters=frozenset({"target"}),
+            parameter_types={"target": (str,)},
         ),
         "maneuver": CommandSpec(
             "maneuver",
@@ -87,8 +93,17 @@ def _default_commands() -> dict[str, CommandSpec]:
             conflict_key="orbit",
             allowed_parameters=frozenset({"target_position_km", "delta_v_m_s", "irreversible"}),
             parameter_limits={"delta_v_m_s": (0.0, 50.0)},
+            parameter_types={
+                "target_position_km": (tuple, list),
+                "delta_v_m_s": (int, float),
+                "irreversible": (bool,),
+            },
         ),
-        "safe_mode": CommandSpec("safe_mode", allowed_parameters=frozenset({"enabled"})),
+        "safe_mode": CommandSpec(
+            "safe_mode",
+            allowed_parameters=frozenset({"enabled"}),
+            parameter_types={"enabled": (bool,)},
+        ),
     }
 
 
@@ -274,6 +289,11 @@ _BANNED_PATTERNS = (
     "exit_safe_mode",
     "safe_mode_disable",
     "safe_mode_exit",
+    "safe_mode_off",
+    "safe_mode_disabled",
+    "exit_safe",
+    "leave_safe_mode",
+    "leave_safe",
     "change_keys",
     "change_crypto",
     "upload_flight_software",
@@ -283,6 +303,7 @@ _BANNED_PATTERNS = (
     "perigee_lower",
     "keepout_maneuver",
 )
+_SAFE_MODE_NAMES = frozenset({"safe", "safe_mode", "safemode", "safe_hold", "safehold"})
 
 
 class BannedCommandPolicy:
@@ -319,10 +340,22 @@ class BannedCommandPolicy:
             return [item for child in value for item in self._strings(child)]
         return []
 
-    def is_banned(self, kind: str, parameters: Mapping[str, object]) -> bool:
+    def is_banned(
+        self,
+        kind: str,
+        parameters: Mapping[str, object],
+        *,
+        safe_mode_active: bool = False,
+    ) -> bool:
         normalized = self._normalize(kind)
         if normalized in self._banned:
             return True
+        if normalized == "safe_mode" and "enabled" in parameters and parameters["enabled"] is not True:
+            return True
+        if safe_mode_active and normalized == "set_mode":
+            mode = parameters.get("mode")
+            if not isinstance(mode, str) or self._normalize(mode) not in _SAFE_MODE_NAMES:
+                return True
         texts = [normalized, *(self._normalize(text) for text in self._strings(parameters))]
         return any(pattern in text for pattern in _BANNED_PATTERNS for text in texts)
 
@@ -735,6 +768,22 @@ class CommandGate:
         for name, value in command.parameters.items():
             if name not in spec.allowed_parameters:
                 return "parameter is not allowed"
+            expected_types = spec.parameter_types.get(name)
+            if expected_types is not None:
+                if not isinstance(value, expected_types):
+                    return "parameter value is invalid"
+                if isinstance(value, bool) and bool not in expected_types:
+                    return "parameter value is invalid"
+            if name == "target_position_km":
+                if not isinstance(value, (tuple, list)) or len(value) != 3:
+                    return "parameter value is invalid"
+                for component in value:
+                    if (
+                        isinstance(component, bool)
+                        or not isinstance(component, (int, float))
+                        or not math.isfinite(float(component))
+                    ):
+                        return "parameter value is invalid"
             if name in spec.parameter_limits:
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
                     return "parameter value is invalid"
@@ -768,7 +817,11 @@ class CommandGate:
             return self._deny(command, "command ID reused with different content")
         if command.live:
             return self._deny(command, "no real-satellite command path")
-        if self.banned.is_banned(command.kind, command.parameters):
+        if self.banned.is_banned(
+            command.kind,
+            command.parameters,
+            safe_mode_active=self.sim is not None and self.sim.safe_mode,
+        ):
             self.greenlight.on_banned(command, process)
             return self._deny(command, f"always-banned command: {GREENLIGHT_WARNING}")
         if self._estop.active or (self.sim is not None and self.sim.emergency_stop.active):

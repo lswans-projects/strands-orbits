@@ -52,6 +52,10 @@ def state_in_frame(state: StateVector, target_frame: str, when: datetime) -> Sta
         rotation = itrs.rotation_at(t)
     elif source == "ITRS" and target == "GCRS":
         rotation = itrs.rotation_at(t).T
+    elif source == "TEME" and target == "ITRS":
+        return state_in_frame(state_in_frame(state, "GCRS", when), "ITRS", when)
+    elif source == "ITRS" and target == "TEME":
+        return state_in_frame(state_in_frame(state, "GCRS", when), "TEME", when)
     else:
         raise ValueError(f"unsupported frame conversion {state.frame!r} -> {target_frame!r}")
     return StateVector(
