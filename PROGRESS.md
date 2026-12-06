@@ -169,7 +169,8 @@
 - Added `HumanApproval.as_dict()` and a strict `from_mapping()` for signed approval transport.
 - Added direct tool calls and Strands `stream` invocation tests.
 - Namespaced tool names with `orbits_` to avoid collisions with `strands-robots` tools.
-- Full suite: 109 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+- Added an offline agent-registration test using a dummy model. All three tools register with unique names.
+- Full suite: 110 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
 ### Next
 

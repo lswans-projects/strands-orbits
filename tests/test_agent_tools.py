@@ -6,6 +6,10 @@ import asyncio
 import json
 import unittest
 from datetime import timedelta
+from typing import Any
+
+from strands import Agent
+from strands.models.model import Model
 
 from strands_orbits import (
     TLE,
@@ -16,6 +20,25 @@ from strands_orbits import (
     Simulation,
 )
 from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
+
+
+class _DummyModel(Model):
+    def __init__(self) -> None:
+        self.config = {"model_id": "dummy"}
+
+    def update_config(self, **model_config: Any) -> None:
+        self.config.update(model_config)
+
+    def get_config(self) -> Any:
+        return self.config
+
+    async def structured_output(self, output_model, prompt, system_prompt=None, **kwargs):
+        if False:
+            yield {}
+
+    async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
+        if False:
+            yield {}
 
 
 class AgentToolTest(unittest.TestCase):
@@ -142,6 +165,15 @@ class AgentToolTest(unittest.TestCase):
             tool(action="clear_estop", human_name="alice")
         with self.assertRaises(ValueError):
             tool(action="direct_send", command_id="x")
+
+    def test_agent_registers_all_tools_without_network(self) -> None:
+        sim = self.make_sim()
+        gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+        agent = Agent(model=_DummyModel(), tools=[sim.tool, sim.satellites["FAKE-1"].tool, gate.tool])
+        self.assertEqual(
+            set(agent.tool_names),
+            {"orbits_sim", "orbits_sat_FAKE-1", "orbits_command_gate"},
+        )
 
 
 if __name__ == "__main__":
