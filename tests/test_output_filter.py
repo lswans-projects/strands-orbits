@@ -144,6 +144,11 @@ class OutputFilterTest(unittest.TestCase):
         self.assertNotIn("itar_payload", text)
         self.assertNotIn("FAKE-ITAR-VALUE", text)
 
+    def test_scrubbed_names_ignore_case(self) -> None:
+        text = self.filter.scrub_text("ITAR_PAYLOAD=FAKE-ITAR-VALUE", blocked_values=("FAKE-ITAR-VALUE",))
+        self.assertNotIn("ITAR_PAYLOAD", text)
+        self.assertNotIn("FAKE-ITAR-VALUE", text)
+
     def test_c8_audit_and_logs_hold_no_values_or_blocked_names(self) -> None:
         self.filter.filter_aggregates(
             "component_telemetry",

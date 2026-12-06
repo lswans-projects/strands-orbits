@@ -152,6 +152,14 @@
 - Added a no-JavaScript Playwright check. The report now shows all sections and hides unusable navigation when scripting is disabled.
 - Full suite: 100 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 6: configuration and log scrubbing
+
+- Wrote a case-insensitive scrubbing test first. Uppercase blocked names survived log scrubbing.
+- Made blocked-name and blocked-value scrubbing case-insensitive.
+- Wrote Ground Station mode tests first. `ORBITS_GROUND_STATION_MODE` was documented but not implemented.
+- Added `ground_station_mode` to `OrbitsConfig`. Only `sim` is accepted; other values fail closed.
+- Full suite: 103 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

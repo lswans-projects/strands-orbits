@@ -38,6 +38,14 @@ def _boolean(env: Mapping[str, str], name: str, default: bool) -> bool:
     raise ConfigError(f"{name} must be true or false, got {raw!r}")
 
 
+def _ground_station_mode(env: Mapping[str, str]) -> str:
+    raw = env.get("ORBITS_GROUND_STATION_MODE", "sim")
+    value = raw.strip().lower()
+    if value != "sim":
+        raise ConfigError("ORBITS_GROUND_STATION_MODE must be 'sim'; live integration is not implemented")
+    return value
+
+
 @dataclass(frozen=True)
 class OrbitsConfig:
     """Demo defaults. These are not mission or flight limits."""
@@ -46,6 +54,7 @@ class OrbitsConfig:
     anomaly_threshold_km: float = 10.0
     enable_basilisk: bool = False
     revocation_max_seconds: float = 60.0
+    ground_station_mode: str = "sim"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> OrbitsConfig:
@@ -55,4 +64,5 @@ class OrbitsConfig:
             anomaly_threshold_km=_number(source, "ORBITS_ANOMALY_THRESHOLD_KM", 10.0),
             enable_basilisk=_boolean(source, "ORBITS_ENABLE_BASILISK", False),
             revocation_max_seconds=_number(source, "ORBITS_REVOCATION_MAX_SECONDS", 60.0),
+            ground_station_mode=_ground_station_mode(source),
         )

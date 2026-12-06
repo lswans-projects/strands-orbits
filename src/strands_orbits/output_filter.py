@@ -271,7 +271,7 @@ class ToolOutputFilter:
         secrets.update(self._blocked_names)
         scrubbed = str(text)
         for secret in sorted(secrets, key=len, reverse=True):
-            scrubbed = scrubbed.replace(secret, "[REDACTED]")
+            scrubbed = re.sub(re.escape(secret), "[REDACTED]", scrubbed, flags=re.IGNORECASE)
         return scrubbed
 
     def scrub_error(
