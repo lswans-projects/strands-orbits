@@ -57,9 +57,11 @@ class CommandSpec:
     allowed_parameters: frozenset[str] = frozenset()
     parameter_limits: Mapping[str, tuple[float, float]] = field(default_factory=dict)
     parameter_types: Mapping[str, tuple[type, ...]] = field(default_factory=dict)
+    required_parameters: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_parameters", frozenset(self.allowed_parameters))
+        object.__setattr__(self, "required_parameters", frozenset(self.required_parameters))
 
 
 @dataclass(frozen=True)
@@ -79,12 +81,14 @@ def _default_commands() -> dict[str, CommandSpec]:
             "set_mode",
             allowed_parameters=frozenset({"mode"}),
             parameter_types={"mode": (str,)},
+            required_parameters=frozenset({"mode"}),
         ),
         "point_payload": CommandSpec(
             "point_payload",
             requires_human_approval=True,
             allowed_parameters=frozenset({"target"}),
             parameter_types={"target": (str,)},
+            required_parameters=frozenset({"target"}),
         ),
         "maneuver": CommandSpec(
             "maneuver",
@@ -98,11 +102,13 @@ def _default_commands() -> dict[str, CommandSpec]:
                 "delta_v_m_s": (int, float),
                 "irreversible": (bool,),
             },
+            required_parameters=frozenset({"target_position_km", "delta_v_m_s"}),
         ),
         "safe_mode": CommandSpec(
             "safe_mode",
             allowed_parameters=frozenset({"enabled"}),
             parameter_types={"enabled": (bool,)},
+            required_parameters=frozenset({"enabled"}),
         ),
     }
 
@@ -995,6 +1001,9 @@ class CommandGate:
                     del self._conflicts[key]
 
     def _validate_parameters(self, command: Command, spec: CommandSpec) -> str | None:
+        missing = spec.required_parameters - set(command.parameters)
+        if missing:
+            return "required parameter is missing"
         for name, value in command.parameters.items():
             if name not in spec.allowed_parameters:
                 return "parameter is not allowed"

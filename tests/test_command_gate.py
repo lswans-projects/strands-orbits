@@ -259,6 +259,13 @@ class CommandGateTest(unittest.TestCase):
         self.assertIn("structure", result.reason)
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_missing_required_parameter_is_denied(self) -> None:
+        command = self.command("set_mode", parameters={})
+        result = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("required", result.reason.lower())
+        self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
             CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)

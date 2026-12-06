@@ -477,6 +477,13 @@
 - Kept the external deployment and identity gaps explicit.
 - Full suite: 156 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 54: required command parameters
+
+- Wrote a regression test first. `set_mode` with no parameters executed as a no-op.
+- Added required-parameter declarations and denial for missing fields.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 157 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
