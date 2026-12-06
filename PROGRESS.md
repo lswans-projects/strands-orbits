@@ -429,6 +429,13 @@
 - Added the regression to the A2 attack-eval mapping.
 - Full suite: 151 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 47: TLE classification validation
+
+- Wrote a regression test first. TLE classification codes other than `U`, `C`, or `S` passed construction.
+- `TLE` now validates the classification field.
+- Added the regression to the A2 attack-eval mapping.
+- Full suite: 152 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

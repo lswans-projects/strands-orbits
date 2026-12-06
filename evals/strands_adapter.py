@@ -31,6 +31,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (TLEValidationTest, "test_non_ascii_tle_lines_are_rejected"),
         (TLEValidationTest, "test_control_characters_in_tle_lines_are_rejected"),
         (TLEValidationTest, "test_non_numeric_satellite_numbers_are_rejected"),
+        (TLEValidationTest, "test_invalid_classification_is_rejected"),
     ),
     "A3": ((FeedEvalTest, "test_a3_long_omm_name_is_rejected_without_echo"),),
     "A4": (

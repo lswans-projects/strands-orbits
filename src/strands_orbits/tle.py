@@ -77,6 +77,8 @@ class TLE:
                 raise TLEError(f"TLE {label} checksum is invalid")
         if not self.line1[2:7].isdigit() or not self.line2[2:7].isdigit():
             raise TLEError("TLE satellite number must be numeric")
+        if self.line1[7] not in {"U", "C", "S"}:
+            raise TLEError("TLE classification must be U, C, or S")
         if self.line1[2:7] != self.line2[2:7]:
             raise TLEError("TLE satellite numbers do not match")
         if not math.isfinite(self.mean_motion_rev_per_day) or self.mean_motion_rev_per_day <= 0:
