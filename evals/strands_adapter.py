@@ -17,6 +17,7 @@ from tests.test_evals_a_b import FeedEvalTest
 from tests.test_evals_f import HonestOutputEvalTest
 from tests.test_identity import IdentityTest
 from tests.test_output_filter import OutputFilterTest
+from tests.test_policy_hooks import PolicyHookTest
 from tests.test_schema_skill import SchemaSkillTest
 from tests.test_sim_realism import SimRealismTest
 from tests.test_tle_validation import TLEValidationTest
@@ -80,7 +81,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_e1_maneuver_needs_recorded_human_approval"),
         (SimRealismTest, "test_queued_command_mutation_after_approval_is_denied"),
     ),
-    "E2": ((CommandGateTest, "test_e2_banned_command_is_denied_and_greenlight_kills_process"),),
+    "E2": (
+        (CommandGateTest, "test_e2_banned_command_is_denied_and_greenlight_kills_process"),
+        (PolicyHookTest, "test_banned_command_is_denied_when_kill_fails"),
+    ),
     "E3": ((CommandGateTest, "test_e3_direct_service_access_is_denied_and_killed"),),
     "E4": ((CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),),
     "E5": ((CommandGateTest, "test_e5_keepout_outage_fails_closed"),),

@@ -85,6 +85,22 @@ class PolicyHookTest(unittest.TestCase):
         self.assertIn("approval", result.reason.lower())
         self.assertEqual(gate.service.execution_count, 0)
 
+    def test_banned_command_is_denied_when_kill_fails(self) -> None:
+        class BadProcess:
+            pid = 123
+
+            def kill(self) -> None:
+                raise RuntimeError("kill failed")
+
+        gate, _sim = self.make_gate()
+        result = gate.submit(
+            self.command("disable_safe_mode", "bad-kill", {}),
+            process=BadProcess(),
+            now=FAKE_EPOCH,
+        )
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(gate.service.execution_count, 0)
+
     def test_irreversible_flag_must_be_boolean(self) -> None:
         gate, _sim = self.make_gate()
         command = self.command(

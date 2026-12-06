@@ -402,6 +402,13 @@
 - Writes now validate the source host before writing.
 - Full suite: 148 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 43: Greenlight kill failure handling
+
+- Wrote a regression test first. A process object whose `kill()` raised aborted the banned-command denial path.
+- `ProcessGreenlightHook` now contains kill failures, and the gate still returns `denied` with zero executions.
+- Added the regression to the E2 attack-eval mapping.
+- Full suite: 149 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -477,7 +477,10 @@ class ProcessGreenlightHook:
             return
         kill = getattr(process, "kill", None)
         if callable(kill):
-            kill()
+            try:
+                kill()
+            except Exception:
+                return
         pid = getattr(process, "pid", None)
         if isinstance(pid, int):
             self.killed_pids.append(pid)
