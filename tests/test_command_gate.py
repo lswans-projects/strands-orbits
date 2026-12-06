@@ -335,6 +335,29 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 1)
 
+    def test_held_maneuver_power_data_failure_is_denied(self) -> None:
+        class BadPowerModel:
+            def status(self, satellite: object, sim: object) -> object:
+                raise RuntimeError("power telemetry unavailable")
+
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH).status,
+            "held",
+        )
+        self.sim.power_model = BadPowerModel()
+        self.gate.complete(first.command_id)
+
+        result = self.gate.resolve_conflict(second.command_id, now=FAKE_EPOCH)
+
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
             CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)

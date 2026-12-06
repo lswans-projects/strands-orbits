@@ -1047,12 +1047,18 @@ class CommandGate:
     ) -> CommandResult | None:
         if not spec.maneuver:
             return None
-        decision = self.safety.check(command, self.sim, instant)
+        try:
+            decision = self.safety.check(command, self.sim, instant)
+        except Exception:
+            return self._deny(command, "safety data unavailable")
         if not decision.allowed:
             return self._deny(command, decision.reason, decision.volume_name)
         if self.sim is not None:
-            status = self.sim.power_status(command.satellite_id)
-            payload_ok = self.sim.payload_model.can_operate(status)
+            try:
+                status = self.sim.power_status(command.satellite_id)
+                payload_ok = self.sim.payload_model.can_operate(status)
+            except Exception:
+                return self._deny(command, "power data unavailable")
         else:
             status = PowerStatus(available_watts=100.0, required_watts=20.0)
             payload_ok = True

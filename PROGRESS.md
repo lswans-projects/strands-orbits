@@ -520,6 +520,13 @@
 - Added the regression to the E10 attack-eval mapping.
 - Full suite: 162 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 60: power telemetry failures
+
+- Wrote a regression test first. A power-model exception leaked from the shared maneuver safety check.
+- Safety checks now deny when power or payload telemetry is unavailable.
+- Added the regression to the E10 attack-eval mapping.
+- Full suite: 163 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
