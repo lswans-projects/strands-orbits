@@ -167,6 +167,11 @@ class SchemaSkillTest(unittest.TestCase):
             "UPDATE orbits.component_telemetry SET data_tag = 'PUBLIC' WHERE component_id = 'FAKE-1'",
         )
 
+    def test_duplicate_table_names_are_rejected(self) -> None:
+        table = AuroraSchemaSkill.default().tables[0]
+        with self.assertRaises(NameLintError):
+            AuroraSchemaSkill([table, table])
+
 
 if __name__ == "__main__":
     unittest.main()

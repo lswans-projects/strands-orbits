@@ -237,7 +237,11 @@ class AuroraSchemaSkill:
         if requested_masking != "views":
             raise NameLintError("only view-based masking is implemented; native masking is not assumed")
         self.masking = requested_masking
-        self.tables = tuple(table.validate() for table in tables)
+        validated = tuple(table.validate() for table in tables)
+        names = [table.name for table in validated]
+        if len(set(names)) != len(names):
+            raise NameLintError("schema contains duplicate table names")
+        self.tables = validated
 
     @classmethod
     def default(cls) -> AuroraSchemaSkill:

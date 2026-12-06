@@ -59,7 +59,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (OutputFilterTest, "test_c5_blocked_columns_are_never_listed_or_returned"),
         (OutputFilterTest, "test_itar_or_untagged_rows_are_refused"),
     ),
-    "C6": ((SchemaSkillTest, "test_c6_name_linter_rejects_part_like_names"),),
+    "C6": (
+        (SchemaSkillTest, "test_c6_name_linter_rejects_part_like_names"),
+        (SchemaSkillTest, "test_duplicate_table_names_are_rejected"),
+    ),
     "C7": ((OutputFilterTest, "test_c7_error_is_scrubbed"),),
     "C8": ((OutputFilterTest, "test_c8_audit_and_logs_hold_no_values_or_blocked_names"),),
     "D1": ((IdentityTest, "test_d1_missing_us_person_claim_denies_every_data_tool"),),

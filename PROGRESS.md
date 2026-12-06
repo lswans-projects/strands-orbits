@@ -324,6 +324,13 @@
 - Sanitized names now receive a stable hash suffix, matching the existing long-name protection.
 - Full suite: 137 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 31: duplicate schema table rejection
+
+- Wrote a regression test first. `AuroraSchemaSkill` accepted two tables with the same name.
+- The skill now rejects duplicate table names before emitting SQL.
+- Added the regression to the C6 attack-eval mapping.
+- Full suite: 138 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
