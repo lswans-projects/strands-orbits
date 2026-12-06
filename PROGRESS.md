@@ -172,6 +172,12 @@
 - Added an offline agent-registration test using a dummy model. All three tools register with unique names.
 - Full suite: 110 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 8: template address validation
+
+- Wrote a template test first. The private endpoint pattern accepted `192.168.1.256`.
+- Tightened the Ground Station endpoint address pattern to RFC1918 addresses with valid octets.
+- Full suite: 111 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

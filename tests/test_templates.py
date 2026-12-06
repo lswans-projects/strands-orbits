@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -135,6 +136,13 @@ class GroundStationTemplateTest(unittest.TestCase):
         self.assertNotIn("::/0", text)
         self.assertNotIn("AntennaUplink", text)
         self.assertNotIn("UplinkEcho", text)
+
+    def test_endpoint_address_pattern_rejects_invalid_octets(self) -> None:
+        parameters = _template("ground-station-contact.yaml")["Parameters"]
+        pattern = parameters["EndpointAddress"]["AllowedPattern"]
+        self.assertIsNotNone(re.fullmatch(pattern, "10.0.0.10"))
+        self.assertIsNone(re.fullmatch(pattern, "999.999.999.999"))
+        self.assertIsNone(re.fullmatch(pattern, "192.168.1.256"))
 
 
 if __name__ == "__main__":
