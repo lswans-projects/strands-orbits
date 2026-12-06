@@ -9,7 +9,7 @@ These items need an owner or operator decision. The defaults below let the demo 
 | TLE age limit (D37) | Refuse planning when a TLE is over 24 hours old. | `ORBITS_MAX_TLE_AGE_HOURS` |
 | Anomaly threshold (D38) | Raise an anomaly above a 10 km model difference. This is a test default, not a flight limit. | `ORBITS_ANOMALY_THRESHOLD_KM` |
 | Revocation time (D21) | Deny on the next call when the cached claim is over 60 seconds old. | `ORBITS_REVOCATION_MAX_SECONDS` |
-| ITAR-adjacent model endpoint (D19) | No endpoint configured. ITAR model calls stay disabled. | `ORBITS_ITAR_MODEL_ENDPOINT` |
+| ITAR-adjacent model endpoint (D19) | No endpoint configured. ITAR model calls stay disabled. Setting the flag raises `ConfigError`. | `ORBITS_ITAR_MODEL_ENDPOINT` |
 | Greenlight integration (D26) | A local process hook kills an owned process and logs decisions. No AgentCore Gateway, Strands Box, or MCP integration is claimed. Tool denial remains mandatory. | `ORBITS_GREENLIGHT_MODE=process` |
 | Ground Station delivery versus demodulation (D48) | A native downlink-only CloudFormation template is lint-tested in `templates/ground-station-contact.yaml`. No demodulation, uplink, recording, or live integration. Simulated contact windows must be marked `verified` before use; the simulator does not prove external verification. | `ORBITS_GROUND_STATION_MODE=sim` |
 | Aurora masking (D11) | Views plus column grants are implemented and pass local PostgreSQL tests. The agent role has no base-table read. Aurora-specific behavior still needs a branch test. | `ORBITS_AURORA_MASKING=views` |

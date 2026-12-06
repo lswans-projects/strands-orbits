@@ -46,6 +46,13 @@ def _ground_station_mode(env: Mapping[str, str]) -> str:
     return value
 
 
+def _itar_model_endpoint(env: Mapping[str, str]) -> str:
+    raw = env.get("ORBITS_ITAR_MODEL_ENDPOINT", "")
+    if raw.strip():
+        raise ConfigError("ORBITS_ITAR_MODEL_ENDPOINT is not implemented; ITAR model calls stay disabled")
+    return ""
+
+
 @dataclass(frozen=True)
 class OrbitsConfig:
     """Demo defaults. These are not mission or flight limits."""
@@ -55,6 +62,7 @@ class OrbitsConfig:
     enable_basilisk: bool = False
     revocation_max_seconds: float = 60.0
     ground_station_mode: str = "sim"
+    itar_model_endpoint: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> OrbitsConfig:
@@ -65,4 +73,5 @@ class OrbitsConfig:
             enable_basilisk=_boolean(source, "ORBITS_ENABLE_BASILISK", False),
             revocation_max_seconds=_number(source, "ORBITS_REVOCATION_MAX_SECONDS", 60.0),
             ground_station_mode=_ground_station_mode(source),
+            itar_model_endpoint=_itar_model_endpoint(source),
         )

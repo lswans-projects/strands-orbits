@@ -298,6 +298,12 @@
 - Added the regression to the A4 attack-eval mapping.
 - Full suite: 133 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 27: ITAR endpoint configuration
+
+- Wrote a regression test first. `ORBITS_ITAR_MODEL_ENDPOINT` was documented but silently ignored.
+- `OrbitsConfig.from_env()` now raises `ConfigError` when the endpoint flag is set.
+- Full suite: 134 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
