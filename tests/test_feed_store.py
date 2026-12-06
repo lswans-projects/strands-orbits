@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -38,6 +39,24 @@ class FeedStoreTest(unittest.TestCase):
             store = ValidatedFeedStore(Path(directory))
             with self.assertRaises(ValueError):
                 store.read(Path(directory).parent / "outside.json")
+
+    def test_store_rejects_malformed_timestamp(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = ValidatedFeedStore(Path(directory))
+            path = Path(directory) / "bad.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "source_host": "feed.test",
+                        "fetched_at": 123,
+                        "records": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                store.read(path)
 
 
 if __name__ == "__main__":

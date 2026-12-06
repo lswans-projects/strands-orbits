@@ -271,6 +271,12 @@
 - `IdentityService.authorize()` now returns `TokenInvalid` for unencodable token text.
 - Full suite: 129 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 23: store timestamp validation
+
+- Wrote a regression test first. A non-text `fetched_at` value leaked `TypeError` while reading a stored feed.
+- `ValidatedFeedStore.read()` now raises `ValueError` for malformed timestamps.
+- Full suite: 130 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

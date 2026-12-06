@@ -85,7 +85,10 @@ class ValidatedFeedStore:
         source_host = payload["source_host"]
         if not isinstance(source_host, str) or not _HOST_PATTERN.fullmatch(source_host):
             raise ValueError("feed store source host is invalid")
-        fetched_at = datetime.fromisoformat(payload["fetched_at"])
+        try:
+            fetched_at = datetime.fromisoformat(payload["fetched_at"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("feed store timestamp is invalid") from exc
         if fetched_at.tzinfo is None:
             raise ValueError("feed store timestamp must be timezone-aware")
         raw_records = payload["records"]
