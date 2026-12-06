@@ -4,13 +4,13 @@ These items need an owner or operator decision. The defaults below let the demo 
 
 | OPEN item | Best default for this demo | Config flag |
 |---|---|---|
-| Always-banned commands (D27) | Enforce the starting list in `evals/attack-evals.md`; a mission operator must replace it. | `ORBITS_BANNED_COMMANDS_FILE` |
-| Keep-out source terms (D28) | Use operator-provided local test volumes only. Do not fetch external sources until terms are accepted. | `ORBITS_KEEPOUT_SOURCES` |
+| Always-banned commands (D27) | Enforce the starting list in `evals/attack-evals.md`. A file can add names but cannot remove defaults. | `ORBITS_BANNED_COMMANDS_FILE` |
+| Keep-out source terms (D28) | Use operator-provided local volumes only. External source names fail closed. | `ORBITS_KEEPOUT_SOURCES=operator` |
 | TLE age limit (D37) | Refuse planning when a TLE is over 24 hours old. | `ORBITS_MAX_TLE_AGE_HOURS` |
 | Anomaly threshold (D38) | Raise an anomaly above a 10 km model difference. This is a test default, not a flight limit. | `ORBITS_ANOMALY_THRESHOLD_KM` |
 | Revocation time (D21) | Deny on the next call when the cached claim is over 60 seconds old. | `ORBITS_REVOCATION_MAX_SECONDS` |
 | ITAR-adjacent model endpoint (D19) | No endpoint configured. ITAR model calls stay disabled. | `ORBITS_ITAR_MODEL_ENDPOINT` |
-| Greenlight integration (D26) | No external integration claimed. Keep tool denial mandatory and expose observable decisions for hooks. | `ORBITS_GREENLIGHT_MODE` |
+| Greenlight integration (D26) | A local process hook kills an owned process and logs decisions. No AgentCore Gateway, Strands Box, or MCP integration is claimed. Tool denial remains mandatory. | `ORBITS_GREENLIGHT_MODE=process` |
 | Ground Station delivery versus demodulation (D48) | No live integration. Simulate contact windows and mark them unverified. | `ORBITS_GROUND_STATION_MODE=sim` |
 | Aurora masking (D11) | Views plus column grants are implemented and pass local PostgreSQL tests. The agent role has no base-table read. Aurora-specific behavior still needs a branch test. | `ORBITS_AURORA_MASKING=views` |
 | Aurora branch verification (D15) | No AWS account was touched. Run `docs/aurora-branch.md` on a disposable branch with `SecondsUntilAutoPause=86400` (24 hours). | `ORBITS_TEST_POSTGRES_DSN` |

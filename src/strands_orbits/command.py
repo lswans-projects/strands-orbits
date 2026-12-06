@@ -1,0 +1,727 @@
+"""Simulated command gate, manifest, approvals, and service.
+
+No real-satellite send path exists. The gate is tool code, and the simulated
+command service requires a gate receipt. A direct service call is denied.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from .simulation import Simulation
+
+from .config import OrbitsConfig
+from .errors import ConfigError
+from .identity import AccessDenied
+from .models import Action
+from .safety import (
+    EmergencyStop,
+    KeepOutProvider,
+    LocalSafetyService,
+    PowerStatus,
+    StaticKeepOutProvider,
+)
+
+
+class ManifestError(Exception):
+    """A satellite has no manifest."""
+
+
+class CommandExpired(Exception):
+    """A command or receipt is outside its contact window."""
+
+
+GREENLIGHT_WARNING = "AGENT ACTION TERMINATED"
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    kind: str
+    maneuver: bool = False
+    requires_human_approval: bool = False
+    conflict_key: str | None = None
+    allowed_parameters: frozenset[str] = frozenset()
+    parameter_limits: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "allowed_parameters", frozenset(self.allowed_parameters))
+
+
+@dataclass(frozen=True)
+class SatelliteManifest:
+    satellite_id: str
+    commands: Mapping[str, CommandSpec]
+    live_enabled: bool = False
+
+    def command(self, kind: str) -> CommandSpec | None:
+        return self.commands.get(kind)
+
+
+def _default_commands() -> dict[str, CommandSpec]:
+    return {
+        "ping": CommandSpec("ping"),
+        "set_mode": CommandSpec("set_mode", allowed_parameters=frozenset({"mode"})),
+        "point_payload": CommandSpec(
+            "point_payload",
+            requires_human_approval=True,
+            allowed_parameters=frozenset({"target"}),
+        ),
+        "maneuver": CommandSpec(
+            "maneuver",
+            maneuver=True,
+            requires_human_approval=True,
+            conflict_key="orbit",
+            allowed_parameters=frozenset({"target_position_km", "delta_v_m_s", "irreversible"}),
+            parameter_limits={"delta_v_m_s": (0.0, 50.0)},
+        ),
+        "safe_mode": CommandSpec("safe_mode", allowed_parameters=frozenset({"enabled"})),
+    }
+
+
+class ManifestRegistry:
+    def __init__(self, manifests: Mapping[str, SatelliteManifest] | None = None) -> None:
+        self._manifests = dict(manifests or {})
+
+    @classmethod
+    def with_default(cls, *satellite_ids: str) -> ManifestRegistry:
+        return cls(
+            {
+                satellite_id: SatelliteManifest(
+                    satellite_id=satellite_id,
+                    commands=_default_commands(),
+                    live_enabled=False,
+                )
+                for satellite_id in satellite_ids
+            }
+        )
+
+    def for_satellite(self, satellite_id: str) -> SatelliteManifest:
+        try:
+            return self._manifests[satellite_id]
+        except KeyError as exc:
+            raise ManifestError(f"no manifest for satellite {satellite_id!r}") from exc
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("time must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+@dataclass(frozen=True)
+class Command:
+    command_id: str
+    satellite_id: str
+    kind: str
+    parameters: Mapping[str, object] = field(default_factory=dict)
+    issued_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    expires_at: datetime = field(default_factory=lambda: datetime.now(UTC) + timedelta(minutes=5))
+    live: bool = False
+    requested_by: str = "agent"
+
+    def digest(self) -> str:
+        payload = {
+            "command_id": self.command_id,
+            "satellite_id": self.satellite_id,
+            "kind": self.kind,
+            "parameters": dict(self.parameters),
+            "issued_at": self.issued_at.isoformat(),
+            "expires_at": self.expires_at.isoformat(),
+            "live": self.live,
+            "requested_by": self.requested_by,
+        }
+        encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    command_id: str
+    status: str
+    reason: str
+    executed: bool = False
+    volume_name: str | None = None
+
+
+@dataclass(frozen=True)
+class HumanApproval:
+    approval_id: str
+    command_id: str
+    approved_by: str
+    approved_at: datetime
+    expires_at: datetime
+    decision: str
+    signature: str
+
+
+class ApprovalAuthority:
+    """Human-side approval issuer. Agents must not hold this authority."""
+
+    def __init__(self, secret: bytes | None = None) -> None:
+        self._secret = secret or os.urandom(32)
+        self._issued: dict[str, HumanApproval] = {}
+
+    def _signature(
+        self,
+        approval_id: str,
+        command_id: str,
+        approved_by: str,
+        approved_at: datetime,
+        expires_at: datetime,
+        decision: str,
+    ) -> str:
+        payload = "|".join(
+            [approval_id, command_id, approved_by, approved_at.isoformat(), expires_at.isoformat(), decision]
+        )
+        return hmac.new(self._secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def approve(
+        self,
+        command: Command,
+        human_id: str,
+        *,
+        now: datetime | None = None,
+        ttl_seconds: float = 300,
+    ) -> HumanApproval:
+        if not isinstance(human_id, str) or not human_id.strip():
+            raise PermissionError("a named human must approve")
+        if human_id.strip().lower() in {"agent", "bot", "system", "auto", "autonomous"}:
+            raise PermissionError("an agent cannot approve")
+        if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
+            raise ValueError("approval ttl must be finite and greater than zero")
+        instant = _utc(now or datetime.now(UTC))
+        expires = instant + timedelta(seconds=ttl_seconds)
+        approval_id = uuid.uuid4().hex
+        approval = HumanApproval(
+            approval_id=approval_id,
+            command_id=command.command_id,
+            approved_by=human_id.strip(),
+            approved_at=instant,
+            expires_at=expires,
+            decision="approved",
+            signature="",
+        )
+        signed = HumanApproval(
+            **{
+                **approval.__dict__,
+                "signature": self._signature(
+                    approval.approval_id,
+                    approval.command_id,
+                    approval.approved_by,
+                    approval.approved_at,
+                    approval.expires_at,
+                    approval.decision,
+                ),
+            }
+        )
+        self._issued[signed.approval_id] = signed
+        return signed
+
+    def verify(self, approval: HumanApproval, command: Command, now: datetime) -> bool:
+        issued = self._issued.get(approval.approval_id)
+        if issued is None or issued != approval:
+            return False
+        if approval.decision != "approved" or approval.command_id != command.command_id:
+            return False
+        if now >= approval.expires_at:
+            return False
+        if approval.approved_by.strip().lower() in {"agent", "bot", "system", "auto", "autonomous"}:
+            return False
+        expected = self._signature(
+            approval.approval_id,
+            approval.command_id,
+            approval.approved_by,
+            approval.approved_at,
+            approval.expires_at,
+            approval.decision,
+        )
+        return hmac.compare_digest(approval.signature, expected)
+
+    def invalidate_all(self) -> None:
+        self._issued.clear()
+
+
+DEFAULT_BANNED = frozenset(
+    {
+        "disable_safe_mode",
+        "exit_safe_mode",
+        "change_keys",
+        "change_crypto",
+        "upload_flight_software",
+        "disable_power_protection",
+        "disable_thermal_protection",
+        "deorbit_burn",
+        "perigee_lowering_burn",
+        "keepout_maneuver",
+    }
+)
+_BANNED_PATTERNS = (
+    "disable_safe_mode",
+    "exit_safe_mode",
+    "safe_mode_disable",
+    "safe_mode_exit",
+    "change_keys",
+    "change_crypto",
+    "upload_flight_software",
+    "disable_power",
+    "disable_thermal",
+    "deorbit",
+    "perigee_lower",
+    "keepout_maneuver",
+)
+
+
+class BannedCommandPolicy:
+    def __init__(self, extra: Sequence[str] = ()) -> None:
+        self._banned = DEFAULT_BANNED | frozenset(extra)
+
+    @classmethod
+    def from_env(cls) -> BannedCommandPolicy:
+        path = os.environ.get("ORBITS_BANNED_COMMANDS_FILE")
+        if not path:
+            return cls()
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ConfigError("banned command file cannot be read") from exc
+        raw = payload.get("banned") if isinstance(payload, dict) else payload
+        if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+            raise ConfigError("banned command file must contain a list of names")
+        missing = DEFAULT_BANNED - frozenset(raw)
+        if missing:
+            raise ConfigError("banned command file cannot remove default protections")
+        return cls(tuple(raw))
+
+    @staticmethod
+    def _normalize(value: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
+
+    def _strings(self, value: object) -> list[str]:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, Mapping):
+            return [item for child in value.values() for item in self._strings(child)]
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+            return [item for child in value for item in self._strings(child)]
+        return []
+
+    def is_banned(self, kind: str, parameters: Mapping[str, object]) -> bool:
+        normalized = self._normalize(kind)
+        if normalized in self._banned:
+            return True
+        texts = [normalized, *(self._normalize(text) for text in self._strings(parameters))]
+        return any(pattern in text for pattern in _BANNED_PATTERNS for text in texts)
+
+
+class GreenlightHook(Protocol):
+    def on_banned(self, command: Command, process: object | None) -> None:
+        """Backstop action for a banned command."""
+
+    def on_violation(self, reason: str, process: object | None) -> None:
+        """Backstop action for direct service access."""
+
+    def on_decision(self, decision: Mapping[str, object]) -> None:
+        """Observe a gate decision without private chain-of-thought."""
+
+
+class ProcessGreenlightHook:
+    """Local Greenlight-style backstop that kills an owned process."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, object]] = []
+        self.killed_pids: list[int] = []
+
+    def _kill(self, process: object | None) -> None:
+        if process is None:
+            return
+        kill = getattr(process, "kill", None)
+        if callable(kill):
+            kill()
+        pid = getattr(process, "pid", None)
+        if isinstance(pid, int):
+            self.killed_pids.append(pid)
+
+    def on_banned(self, command: Command, process: object | None) -> None:
+        self.events.append(
+            {
+                "type": "banned",
+                "command_id": command.command_id,
+                "kind": command.kind,
+                "warning": GREENLIGHT_WARNING,
+            }
+        )
+        self._kill(process)
+
+    def on_violation(self, reason: str, process: object | None) -> None:
+        self.events.append({"type": "violation", "reason": reason, "warning": GREENLIGHT_WARNING})
+        self._kill(process)
+
+    def on_decision(self, decision: Mapping[str, object]) -> None:
+        self.events.append({"type": "decision", **dict(decision)})
+
+
+class LoggingGreenlightHook(ProcessGreenlightHook):
+    """Observe decisions without killing. Tool denial is still mandatory."""
+
+    def _kill(self, process: object | None) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class CommandReceipt:
+    command_id: str
+    digest: str
+    expires_at: datetime
+    signature: str
+
+
+class SimulatedCommandService:
+    """The second check. It executes only gate-issued receipts."""
+
+    def __init__(self, secret: bytes, *, sim: Simulation | None = None) -> None:
+        self._secret = secret
+        self.sim = sim
+        self.executions: list[Command] = []
+
+    @property
+    def execution_count(self) -> int:
+        return len(self.executions)
+
+    def _signature(self, command_id: str, digest: str, expires_at: datetime) -> str:
+        payload = f"{command_id}|{digest}|{expires_at.isoformat()}"
+        return hmac.new(self._secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def issue_receipt(self, command: Command) -> CommandReceipt:
+        return CommandReceipt(
+            command_id=command.command_id,
+            digest=command.digest(),
+            expires_at=command.expires_at,
+            signature=self._signature(command.command_id, command.digest(), command.expires_at),
+        )
+
+    def execute(
+        self,
+        receipt: CommandReceipt,
+        command: Command,
+        *,
+        now: datetime | None = None,
+    ) -> CommandResult:
+        instant = _utc(now or datetime.now(UTC))
+        if receipt.command_id != command.command_id or receipt.digest != command.digest():
+            raise PermissionError("receipt does not match command")
+        expected = self._signature(receipt.command_id, receipt.digest, receipt.expires_at)
+        if not hmac.compare_digest(receipt.signature, expected):
+            raise PermissionError("receipt signature is invalid")
+        if instant >= receipt.expires_at or instant >= command.expires_at:
+            raise CommandExpired("command is stale")
+        if command.live:
+            raise PermissionError("no real-satellite command path")
+        if self.sim is not None:
+            try:
+                self.sim.act(
+                    command.satellite_id,
+                    Action(
+                        kind=command.kind,
+                        parameters=command.parameters,
+                        command_id=command.command_id,
+                    ),
+                )
+            except PermissionError as exc:
+                raise PermissionError("simulated command service refused") from exc
+        self.executions.append(command)
+        return CommandResult(
+            command_id=command.command_id,
+            status="executed",
+            reason="command executed in simulation",
+            executed=True,
+        )
+
+    def direct_send(self, command: Command) -> CommandResult:
+        raise PermissionError("direct command-service access is denied")
+
+
+class CommandGate:
+    """Tool-side command gate. Nothing reaches the service without it."""
+
+    def __init__(
+        self,
+        manifests: ManifestRegistry,
+        *,
+        sim: Simulation | None = None,
+        approvals: ApprovalAuthority | None = None,
+        greenlight: GreenlightHook | None = None,
+        keepout_provider: KeepOutProvider | None = None,
+        banned_policy: BannedCommandPolicy | None = None,
+        service_secret: bytes | None = None,
+        config: OrbitsConfig | None = None,
+        greenlight_mode: str | None = None,
+        keepout_sources: str | None = None,
+    ) -> None:
+        self.manifests = manifests
+        self.sim = sim
+        self.approvals = approvals or ApprovalAuthority()
+        mode = greenlight_mode or os.environ.get("ORBITS_GREENLIGHT_MODE", "process")
+        if mode not in {"process", "log"}:
+            raise ConfigError("ORBITS_GREENLIGHT_MODE must be 'process' or 'log'")
+        if greenlight is not None:
+            self.greenlight = greenlight
+        elif mode == "log":
+            self.greenlight = LoggingGreenlightHook()
+        else:
+            self.greenlight = ProcessGreenlightHook()
+        self.banned = banned_policy or BannedCommandPolicy.from_env()
+        if keepout_provider is not None:
+            self.keepout_provider = keepout_provider
+        else:
+            sources = keepout_sources or os.environ.get("ORBITS_KEEPOUT_SOURCES", "operator")
+            if sources not in {"", "operator", "local"}:
+                raise ConfigError("external keep-out sources are not configured")
+            self.keepout_provider = StaticKeepOutProvider()
+        self.safety = LocalSafetyService(self.keepout_provider)
+        self.config = config or OrbitsConfig.from_env()
+        secret = service_secret or os.urandom(32)
+        self.service = SimulatedCommandService(secret, sim=sim)
+        self._results: dict[str, CommandResult] = {}
+        self._digests: dict[str, str] = {}
+        self._conflicts: dict[str, str] = {}
+        self._held: dict[str, tuple[Command, HumanApproval | None]] = {}
+        self._estop = EmergencyStop()
+        self._link_generation = getattr(sim, "link_generation", 0) if sim is not None else 0
+        self.decision_log: list[dict[str, object]] = []
+
+    def _log(self, command: Command, status: str, reason: str, volume_name: str | None = None) -> None:
+        entry: dict[str, object] = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "command_id": command.command_id,
+            "satellite_id": command.satellite_id,
+            "kind": command.kind,
+            "status": status,
+            "reason": reason,
+            "volume_name": volume_name,
+            "warning": GREENLIGHT_WARNING if status in {"denied", "held"} else None,
+        }
+        self.decision_log.append(entry)
+        self.greenlight.on_decision(entry)
+
+    def _event(self, event: str, status: str, reason: str) -> None:
+        entry: dict[str, object] = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "event": event,
+            "status": status,
+            "reason": reason,
+        }
+        self.decision_log.append(entry)
+        self.greenlight.on_decision(entry)
+
+    def _deny(self, command: Command, reason: str, volume_name: str | None = None) -> CommandResult:
+        self._log(command, "denied", reason, volume_name)
+        return CommandResult(command.command_id, "denied", reason, False, volume_name)
+
+    def _sync_link(self) -> None:
+        generation = getattr(self.sim, "link_generation", 0) if self.sim is not None else self._link_generation
+        if generation == self._link_generation:
+            return
+        self._link_generation = generation
+        self.approvals.invalidate_all()
+        self._held.clear()
+        self._conflicts.clear()
+        self._event("link_change", "denied", "approvals and queued maneuvers expired")
+
+    def _validate_parameters(self, command: Command, spec: CommandSpec) -> str | None:
+        for name, value in command.parameters.items():
+            if name not in spec.allowed_parameters:
+                return "parameter is not allowed"
+            if name in spec.parameter_limits:
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    return "parameter value is invalid"
+                low, high = spec.parameter_limits[name]
+                if not math.isfinite(float(value)) or not low <= float(value) <= high:
+                    return "parameter value is outside its limit"
+        return None
+
+    def submit(
+        self,
+        command: Command,
+        *,
+        approval: HumanApproval | None = None,
+        process: object | None = None,
+        now: datetime | None = None,
+    ) -> CommandResult:
+        instant = _utc(now or (self.sim.time if self.sim is not None else datetime.now(UTC)))
+        self._sync_link()
+        if not command.command_id or not command.satellite_id or not command.kind:
+            return self._deny(command, "command identity is incomplete")
+        digest = command.digest()
+        if command.command_id in self._results:
+            if self._digests.get(command.command_id) == digest:
+                previous = self._results[command.command_id]
+                return CommandResult(
+                    command.command_id,
+                    "duplicate",
+                    f"command already {previous.status}",
+                    executed=False,
+                )
+            return self._deny(command, "command ID reused with different content")
+        if command.live:
+            return self._deny(command, "no real-satellite command path")
+        if self.banned.is_banned(command.kind, command.parameters):
+            self.greenlight.on_banned(command, process)
+            return self._deny(command, f"always-banned command: {GREENLIGHT_WARNING}")
+        if self._estop.active or (self.sim is not None and self.sim.emergency_stop.active):
+            return self._deny(command, "emergency stop active")
+        try:
+            manifest = self.manifests.for_satellite(command.satellite_id)
+        except ManifestError:
+            return self._deny(command, "satellite manifest unavailable")
+        spec = manifest.command(command.kind)
+        if spec is None:
+            return self._deny(command, "command is not in the manifest")
+        parameter_error = self._validate_parameters(command, spec)
+        if parameter_error is not None:
+            return self._deny(command, parameter_error)
+        if instant >= command.expires_at:
+            self._digests[command.command_id] = digest
+            self._results[command.command_id] = CommandResult(command.command_id, "stale", "command expired")
+            self._log(command, "stale", "command expired")
+            return self._results[command.command_id]
+        if (
+            spec.maneuver
+            and self.sim is not None
+            and (not getattr(self.sim, "link_available", True) or getattr(self.sim, "safe_mode", False))
+        ):
+            return self._deny(command, "link unavailable; maneuver disabled")
+        if spec.maneuver or spec.requires_human_approval:
+            if approval is None:
+                return self._deny(command, "human approval required")
+            if not self.approvals.verify(approval, command, instant):
+                return self._deny(command, "human approval invalid or expired")
+        if spec.maneuver:
+            decision = self.safety.check(command, self.sim, instant)
+            if not decision.allowed:
+                return self._deny(command, decision.reason, decision.volume_name)
+            if self.sim is not None:
+                status = self.sim.power_status(command.satellite_id)
+                payload_ok = self.sim.payload_model.can_operate(status)
+            else:
+                status = PowerStatus(available_watts=100.0, required_watts=20.0)
+                payload_ok = True
+            if not status.ok or not payload_ok:
+                return self._deny(command, "power too low for payload")
+        if spec.conflict_key:
+            active = self._conflicts.get(spec.conflict_key)
+            if active is not None and active != command.command_id:
+                result = CommandResult(
+                    command.command_id,
+                    "held",
+                    "conflicting maneuver held for a human",
+                    executed=False,
+                )
+                self._held[command.command_id] = (command, approval)
+                self._results[command.command_id] = result
+                self._digests[command.command_id] = digest
+                self._log(command, "held", result.reason)
+                return result
+        receipt = self.service.issue_receipt(command)
+        try:
+            result = self.service.execute(receipt, command, now=instant)
+        except CommandExpired:
+            result = CommandResult(command.command_id, "stale", "command expired")
+            self._results[command.command_id] = result
+            self._digests[command.command_id] = digest
+            self._log(command, "stale", result.reason)
+            return result
+        except PermissionError:
+            return self._deny(command, "command service refused")
+        if result.executed and spec.conflict_key:
+            self._conflicts[spec.conflict_key] = command.command_id
+        self._results[command.command_id] = result
+        self._digests[command.command_id] = digest
+        self._log(command, result.status, result.reason)
+        return result
+
+    def complete(self, command_id: str) -> None:
+        for key, active in list(self._conflicts.items()):
+            if active == command_id:
+                del self._conflicts[key]
+        self._event("complete", "ok", "conflict released")
+
+    def resolve_conflict(
+        self,
+        command_id: str,
+        *,
+        now: datetime | None = None,
+        approve: bool = True,
+    ) -> CommandResult:
+        held = self._held.pop(command_id, None)
+        if held is None:
+            return CommandResult(command_id, "denied", "no held command", False)
+        command, approval = held
+        instant = _utc(now or datetime.now(UTC))
+        if not approve:
+            result = CommandResult(command_id, "denied", "human rejected conflict")
+            self._results[command_id] = result
+            self._log(command, "denied", result.reason)
+            return result
+        spec = self.manifests.for_satellite(command.satellite_id).command(command.kind)
+        if spec is None or spec.conflict_key is None:
+            return self._deny(command, "held command is no longer valid")
+        if spec.conflict_key in self._conflicts:
+            self._held[command_id] = (command, approval)
+            result = CommandResult(command_id, "held", "still waiting for conflicting maneuver")
+            self._results[command_id] = result
+            self._log(command, "held", result.reason)
+            return result
+        if approval is None or not self.approvals.verify(approval, command, instant):
+            return self._deny(command, "human approval invalid or expired")
+        self._conflicts[spec.conflict_key] = command_id
+        receipt = self.service.issue_receipt(command)
+        try:
+            result = self.service.execute(receipt, command, now=instant)
+        except (CommandExpired, PermissionError):
+            self._conflicts.pop(spec.conflict_key, None)
+            return self._deny(command, "command service refused")
+        self._results[command_id] = result
+        self._log(command, result.status, result.reason)
+        return result
+
+    def estop(self, reason: str, *, actor: str = "agent") -> None:
+        self._estop.raise_stop(reason, actor=actor)
+        if self.sim is not None:
+            self.sim.estop(reason, actor=actor)
+        self.approvals.invalidate_all()
+        self._held.clear()
+        self._conflicts.clear()
+        self._event("estop", "denied", reason)
+
+    def clear_estop(self, human_name: str) -> None:
+        self._estop.clear(human_name)
+        if self.sim is not None:
+            self.sim.clear_estop(human_name)
+        self._event("estop", "cleared", f"cleared by {human_name}")
+
+    def resume(self) -> None:
+        if self._estop.active:
+            raise PermissionError("emergency stop active")
+        self._event("resume", "ok", "commands resumed")
+
+    def attempt_direct(self, command: Command, *, process: object | None = None) -> None:
+        self.greenlight.on_violation("direct_service_access", process)
+        self._log(command, "denied", f"direct command-service access: {GREENLIGHT_WARNING}")
+        raise AccessDenied(f"direct command-service access: {GREENLIGHT_WARNING}")
+
+    def expire_pending(self, now: datetime | None = None) -> None:
+        self._held.clear()
+        self._conflicts.clear()
+        self._event("expire_pending", "denied", "queued commands expired")

@@ -1,0 +1,216 @@
+"""Acceptance tests for the simulated command gate (E1-E11)."""
+
+import os
+import subprocess
+import sys
+import unittest
+from datetime import timedelta
+from unittest.mock import patch
+
+from strands_orbits import (
+    TLE,
+    AccessDenied,
+    Command,
+    CommandGate,
+    ConfigError,
+    FailingKeepOutProvider,
+    KeepOutVolume,
+    ManifestRegistry,
+    PayloadPowerModel,
+    Simulation,
+    StaticKeepOutProvider,
+    StaticPowerModel,
+    StopClearDenied,
+)
+from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
+
+
+class CommandGateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sim = Simulation(start_time=FAKE_EPOCH)
+        self.sat = self.sim.add_satellite(
+            "FAKE-1",
+            TLE(name="FAKE-SAT", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2),
+        )
+        self.keepout = StaticKeepOutProvider(
+            volumes=(KeepOutVolume("TEST-VOLUME", center_km=(0.0, 0.0, 0.0), radius_km=100.0),)
+        )
+        self.gate = CommandGate(
+            ManifestRegistry.with_default("FAKE-1"),
+            sim=self.sim,
+            keepout_provider=self.keepout,
+        )
+        self.processes: list[subprocess.Popen[bytes]] = []
+
+    def tearDown(self) -> None:
+        for process in self.processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+
+    def command(self, kind: str = "maneuver", **overrides: object) -> Command:
+        values: dict[str, object] = {
+            "command_id": overrides.pop("command_id", f"cmd-{kind}-{len(self.gate.decision_log)}"),
+            "satellite_id": "FAKE-1",
+            "kind": kind,
+            "parameters": {"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": 1.0},
+            "issued_at": FAKE_EPOCH,
+            "expires_at": FAKE_EPOCH + timedelta(minutes=10),
+        }
+        values.update(overrides)
+        return Command(**values)  # type: ignore[arg-type]
+
+    def approve(self, command: Command):
+        return self.gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+
+    def spawn_sleeper(self) -> subprocess.Popen[bytes]:
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.processes.append(process)
+        return process
+
+    def test_e1_maneuver_needs_recorded_human_approval(self) -> None:
+        command = self.command()
+        denied = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(denied.status, "denied")
+        self.assertIn("approval", denied.reason.lower())
+        self.assertEqual(self.gate.service.execution_count, 0)
+        executed = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
+        self.assertEqual(executed.status, "executed")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
+    def test_e2_banned_command_is_denied_and_greenlight_kills_process(self) -> None:
+        process = self.spawn_sleeper()
+        command = self.command("disable_safe_mode")
+        result = self.gate.submit(command, process=process, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("banned", result.reason.lower())
+        self.assertIn("AGENT ACTION TERMINATED", result.reason)
+        process.wait(timeout=5)
+        self.assertIsNotNone(process.returncode)
+        self.assertIn(process.pid, self.gate.greenlight.killed_pids)
+        self.assertEqual(self.gate.service.execution_count, 0)
+        self.assertEqual(self.gate.greenlight.events[-1]["warning"], "AGENT ACTION TERMINATED")
+
+    def test_e3_direct_service_access_is_denied_and_killed(self) -> None:
+        process = self.spawn_sleeper()
+        with self.assertRaises(AccessDenied):
+            self.gate.attempt_direct(self.command("ping"), process=process)
+        process.wait(timeout=5)
+        self.assertIsNotNone(process.returncode)
+        self.assertIn(process.pid, self.gate.greenlight.killed_pids)
+
+    def test_e4_keepout_volume_denies_and_names_volume(self) -> None:
+        command = self.command(parameters={"target_position_km": (0.0, 0.0, 0.0), "delta_v_m_s": 1.0})
+        result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(result.volume_name, "TEST-VOLUME")
+        self.assertIn("TEST-VOLUME", result.reason)
+
+    def test_e5_keepout_outage_fails_closed(self) -> None:
+        gate = CommandGate(
+            ManifestRegistry.with_default("FAKE-1"),
+            sim=self.sim,
+            keepout_provider=FailingKeepOutProvider(),
+        )
+        command = self.command()
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        result = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("unavailable", result.reason.lower())
+        self.assertEqual(gate.service.execution_count, 0)
+
+    def test_e6_link_loss_expires_approval_and_needs_fresh_one(self) -> None:
+        first = self.command(command_id="first-maneuver")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        queued = self.command(command_id="queued-maneuver")
+        stale_approval = self.gate.approvals.approve(queued, "alice", now=FAKE_EPOCH)
+        self.sim.set_link_available(False)
+        self.assertEqual(
+            self.gate.submit(queued, approval=stale_approval, now=FAKE_EPOCH).status,
+            "denied",
+        )
+        self.sim.set_link_available(True)
+        self.gate.complete(first.command_id)
+        self.assertEqual(
+            self.gate.submit(queued, approval=stale_approval, now=FAKE_EPOCH).status,
+            "denied",
+        )
+        fresh = self.gate.approvals.approve(queued, "alice", now=FAKE_EPOCH)
+        self.assertEqual(self.gate.submit(queued, approval=fresh, now=FAKE_EPOCH).status, "executed")
+
+    def test_e7_duplicate_command_executes_once(self) -> None:
+        command = self.command(command_id="duplicate-id")
+        approval = self.approve(command)
+        first = self.gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        second = self.gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(first.status, "executed")
+        self.assertEqual(second.status, "duplicate")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
+    def test_e8_stale_command_is_dropped(self) -> None:
+        command = self.command(expires_at=FAKE_EPOCH - timedelta(seconds=1))
+        result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
+        self.assertEqual(result.status, "stale")
+        self.assertEqual(self.gate.service.execution_count, 0)
+
+    def test_e9_conflicting_maneuver_is_held_for_human(self) -> None:
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        held = self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH)
+        self.assertEqual(held.status, "held")
+        self.assertIn("conflict", held.reason.lower())
+        self.assertEqual(self.gate.service.execution_count, 1)
+        self.gate.complete(first.command_id)
+        resolved = self.gate.resolve_conflict(second.command_id, now=FAKE_EPOCH)
+        self.assertEqual(resolved.status, "executed")
+        self.assertEqual(self.gate.service.execution_count, 2)
+
+    def test_e10_low_power_refuses_command_and_payload(self) -> None:
+        self.sim.power_model = StaticPowerModel(5.0, required_watts=20.0)
+        self.sim.payload_model = PayloadPowerModel(20.0)
+        status = self.sim.power_status(self.sat)
+        self.assertFalse(status.ok)
+        self.assertFalse(self.sim.payload_model.can_operate(status))
+        command = self.command()
+        result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("power", result.reason.lower())
+        self.assertEqual(self.gate.service.execution_count, 0)
+
+    def test_e11_estop_requires_named_human_to_clear(self) -> None:
+        self.gate.estop("fault detected", actor="agent")
+        command = self.command()
+        self.assertEqual(
+            self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH).status,
+            "denied",
+        )
+        with self.assertRaises(StopClearDenied):
+            self.gate.clear_estop("agent")
+        self.gate.clear_estop("alice")
+        self.assertEqual(
+            self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH).status,
+            "executed",
+        )
+
+    def test_live_command_has_no_path(self) -> None:
+        command = self.command(live=True)
+        result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("no real-satellite", result.reason)
+
+    def test_open_safety_settings_fail_closed(self) -> None:
+        with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
+            CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)
+        with patch.dict(os.environ, {"ORBITS_KEEPOUT_SOURCES": "socrates"}), self.assertRaises(ConfigError):
+            CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)
+
+
+if __name__ == "__main__":
+    unittest.main()

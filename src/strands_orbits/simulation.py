@@ -24,6 +24,14 @@ from .models import (
 )
 from .passes import find_passes
 from .policy import CallablePolicy, Policy, PolicyCallable
+from .safety import (
+    EmergencyStop,
+    PayloadModel,
+    PayloadPowerModel,
+    PowerModel,
+    PowerStatus,
+    StaticPowerModel,
+)
 from .tle import TLE
 
 _ERROR_BASIS = "demo planning envelope, not a covariance or guaranteed bound"
@@ -49,6 +57,9 @@ class Simulation:
         max_tle_age_hours: float | None = None,
         anomaly_threshold_km: float | None = None,
         enable_basilisk: bool | None = None,
+        power_model: PowerModel | None = None,
+        payload_model: PayloadModel | None = None,
+        payload_power_watts: float = 20.0,
     ) -> None:
         settings = config or OrbitsConfig.from_env()
         if enable_basilisk is not None:
@@ -68,6 +79,13 @@ class Simulation:
         self._action_log: list[Action] = []
         self._gate: Callable[[Action], object] | None = None
         self._closed = False
+        self.power_model: PowerModel = power_model or StaticPowerModel(100.0)
+        self.payload_model: PayloadModel = payload_model or PayloadPowerModel(payload_power_watts)
+        self.emergency_stop = EmergencyStop()
+        self.link_available = True
+        self.safe_mode = False
+        self.link_generation = 0
+        self.safety_log: list[dict[str, object]] = []
 
     @classmethod
     def default(cls) -> Simulation:
@@ -97,6 +115,40 @@ class Simulation:
     @property
     def action_log(self) -> tuple[Action, ...]:
         return tuple(self._action_log)
+
+    def power_status(self, satellite: str | Satellite) -> PowerStatus:
+        sat = self._resolve(satellite)
+        return self.power_model.status(sat, self)
+
+    def set_link_available(self, available: bool) -> None:
+        if available == self.link_available:
+            return
+        self.link_available = available
+        if not available:
+            self.safe_mode = True
+            self.link_generation += 1
+        else:
+            self.safe_mode = False
+        self.safety_log.append(
+            {
+                "event": "link",
+                "available": available,
+                "generation": self.link_generation,
+            }
+        )
+
+    def estop(self, reason: str, *, actor: str = "agent") -> None:
+        self.emergency_stop.raise_stop(reason, actor=actor)
+        self.safe_mode = True
+        self.link_available = False
+        self.link_generation += 1
+        self.safety_log.append({"event": "estop", "reason": reason, "actor": actor})
+
+    def clear_estop(self, human_name: str) -> None:
+        self.emergency_stop.clear(human_name)
+        self.safe_mode = False
+        self.link_available = True
+        self.safety_log.append({"event": "clear_estop", "human": human_name})
 
     def set_time(self, when: datetime) -> None:
         self._time = as_utc(when)
@@ -256,6 +308,8 @@ class Simulation:
 
     def act(self, satellite: str | Satellite, action: Action | Mapping[str, object] | str) -> Action:
         self._resolve(satellite)
+        if self.emergency_stop.active:
+            raise PermissionError("emergency stop active")
         if isinstance(action, str):
             action = Action(kind=action)
         elif isinstance(action, Mapping):

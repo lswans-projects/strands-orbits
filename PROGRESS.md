@@ -70,7 +70,17 @@
 - `ORBITS_REVOCATION_MAX_SECONDS` defaults to 60 seconds. Local revocation is checked on every call.
 - Full suite: 48 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
+### Phase 6: command gate
+
+- Ran the phase baseline first: 48 tests passed.
+- Wrote E1-E11 tests first. They failed on the missing command-gate interface.
+- Added per-satellite manifests, parameter checks, human approvals, command IDs, expiry, conflict holds, and a simulated command service that requires a gate receipt.
+- Added the always-banned list, local keep-out volumes, power and payload checks, link-loss approval invalidation, and named-human e-stop clearance.
+- Added a local Greenlight process hook that kills an owned process and logs `AGENT ACTION TERMINATED` plus observable decisions.
+- Direct service access is denied. No real-satellite command path exists.
+- Full suite: 61 tests passed. `hatch run lint` passed (ruff, format, mypy).
+
 ### Next
 
-- Phase 6: command gate in tool code, manifest, safety chain, human approval, banned commands, keep-out, command IDs, expiry, conflict holds, e-stop, and Greenlight hook. Evals E1-E11.
-- Phase 7 remains. No release claim is allowed.
+- Phase 7: sim realism, light-time delay, processing delay, contact windows, dropped commands, and queue expiry.
+- No release claim is allowed.

@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-5: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; and identity-bound data tools with US-person claim checks and revocation. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. The command gate is not built yet. Attack evals remain release blockers until every case passes.
+Phases 1-6: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; and a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. Sim realism is not built yet. Attack evals remain release blockers until every case passes.
 
 ## Install
 
@@ -95,6 +95,12 @@ claims = service.authorize(token)
 
 The HMAC signer is a demo only. A real deployment must use a vetted IdP, real US-person verification, and a secret from an approved secret store.
 
+## Command gate
+
+`CommandGate` checks commands in tool code before the simulated service sees them. The service requires a gate-issued receipt, so direct service calls are denied. A manifest limits each satellite's commands and parameters. Maneuvers need a named human approval, pass keep-out and power checks, expire at the contact-window end, and hold on conflict.
+
+`ProcessGreenlightHook` is the local backstop. It kills a process passed for a banned command and records `AGENT ACTION TERMINATED` plus observable decisions. `ORBITS_GREENLIGHT_MODE=process` is the default; `log` records without killing. `ORBITS_KEEPOUT_SOURCES` defaults to local operator volumes, and external source names fail closed.
+
 ## Honesty limits
 
 This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready**.
@@ -112,6 +118,7 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - No live AWS Ground Station, command service, Aurora, or Strands Box integration is claimed until it is built and tested.
 - The schema tests use local PostgreSQL. No Aurora branch was created or tested by the agent. Views plus column grants are the default; Aurora masking behavior still needs branch verification.
 - The identity layer uses a demo HMAC signer. It does not prove a real person's status, MFA, or vetting. Replace it with a vetted IdP before any real use.
+- The command gate and command service are in-process simulation checks, not a network security boundary. The Greenlight hook is local process control, not an AgentCore Gateway, Strands Box, or MCP integration.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 
