@@ -72,6 +72,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_e9_conflicting_maneuver_is_held_for_human"),
         (SimRealismTest, "test_terminal_queued_command_releases_conflict"),
         (SimRealismTest, "test_resolve_conflict_releases_terminal_queued_maneuver"),
+        (SimRealismTest, "test_resolve_conflict_defaults_to_simulation_time"),
     ),
     "E10": ((CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),),
     "E11": ((CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),),

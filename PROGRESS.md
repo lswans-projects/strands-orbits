@@ -258,6 +258,13 @@
 - Added the regression to the E6 attack-eval mapping.
 - Full suite: 127 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 21: simulation-time conflict resolution
+
+- Wrote a regression test first. `resolve_conflict()` used wall-clock time when `now` was omitted, so historical replays denied valid approvals.
+- `resolve_conflict()` now defaults to simulation time when a simulation clock is available.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 128 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

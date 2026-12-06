@@ -1135,7 +1135,7 @@ class CommandGate:
         now: datetime | None = None,
         approve: bool = True,
     ) -> CommandResult:
-        instant = _utc(now or datetime.now(UTC))
+        instant = _utc(now or (self.sim.time if self.sim is not None else datetime.now(UTC)))
         self._sync_link()
         self._sync_delivery()
         held = self._held.pop(command_id, None)

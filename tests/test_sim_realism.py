@@ -206,6 +206,21 @@ class SimRealismTest(unittest.TestCase):
         fresh = gate.approvals.approve(command, "alice", now=sim.time)
         self.assertEqual(gate.submit(command, approval=fresh, now=sim.time).status, "queued")
 
+    def test_resolve_conflict_defaults_to_simulation_time(self) -> None:
+        sim = self.make_sim(CommunicationModel())
+        gate = self.make_gate(sim)
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        first_approval = gate.approvals.approve(first, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(first, approval=first_approval, now=FAKE_EPOCH).status, "executed")
+        second_approval = gate.approvals.approve(second, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(second, approval=second_approval, now=FAKE_EPOCH).status, "held")
+        gate.complete(first.command_id)
+
+        result = gate.resolve_conflict(second.command_id)
+
+        self.assertEqual(result.status, "executed")
+
     def test_unverified_contact_window_is_not_used(self) -> None:
         window = ContactWindow(
             satellite_id="FAKE-1",
