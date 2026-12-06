@@ -353,7 +353,13 @@ class ApprovalAuthority:
             return False
         if approval.command_digest != command.digest():
             return False
-        if now >= approval.expires_at:
+        try:
+            instant = _utc(now)
+            approved_at = _utc(approval.approved_at)
+            expires_at = _utc(approval.expires_at)
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if not approved_at <= instant < expires_at:
             return False
         if approval.approved_by.strip().lower() in {"agent", "bot", "system", "auto", "autonomous"}:
             return False

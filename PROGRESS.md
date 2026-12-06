@@ -491,6 +491,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 158 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 56: future-dated approvals
+
+- Wrote a regression test first. An approval issued one hour in the future was accepted at the current simulation time.
+- `ApprovalAuthority.verify()` now requires `approved_at <= now < expires_at`.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 159 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

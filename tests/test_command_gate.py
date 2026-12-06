@@ -272,6 +272,13 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_future_approval_is_not_valid_yet(self) -> None:
+        command = self.command()
+        future = self.gate.approvals.approve(command, "alice", now=FAKE_EPOCH + timedelta(hours=1))
+        result = self.gate.submit(command, approval=future, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
             CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)
