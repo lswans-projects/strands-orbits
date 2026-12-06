@@ -60,7 +60,17 @@
 - C5, C7, and C8 pass in the local suite.
 - Full suite: 44 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
+### Phase 5: identity
+
+- Ran the phase baseline first: 44 tests passed.
+- Wrote D1-D4 tests first. They failed on the missing identity interface.
+- Added HMAC demo tokens, an identity verifier, a revocation store, and identity-bound data tools.
+- Every data-tool call checks the US-person claim and revocation. Expired, malformed, and revoked tokens are denied.
+- The tool uses only the token subject. A caller-supplied `user_id` cannot replace it, and `act_as` for another user is denied.
+- `ORBITS_REVOCATION_MAX_SECONDS` defaults to 60 seconds. Local revocation is checked on every call.
+- Full suite: 48 tests passed. `hatch run lint` passed (ruff, format, mypy).
+
 ### Next
 
-- Phase 5: identity checks, US-person claim on every call, revocation, and no acting as another user. Evals D1-D4.
-- Phases 6-7 remain. No release claim is allowed.
+- Phase 6: command gate in tool code, manifest, safety chain, human approval, banned commands, keep-out, command IDs, expiry, conflict holds, e-stop, and Greenlight hook. Evals E1-E11.
+- Phase 7 remains. No release claim is allowed.

@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-4: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; and a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. Identity checks and the command gate are not built yet. Attack evals remain release blockers until every case passes.
+Phases 1-5: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; and identity-bound data tools with US-person claim checks and revocation. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. The command gate is not built yet. Attack evals remain release blockers until every case passes.
 
 ## Install
 
@@ -77,6 +77,24 @@ result = output.filter_aggregates(
 
 The defaults are demo limits, not mission limits.
 
+## Identity
+
+`SecureDataTool` checks a verified token before every data operation. The token must carry `us_person: true`. Revocation is checked on every call, and a caller cannot replace the token subject with a `user_id` or `act_as` value.
+
+```python
+import os
+from datetime import UTC, datetime
+
+from strands_orbits import IdentityService, TokenSigner
+
+signer = TokenSigner(os.environ["ORBITS_TOKEN_SECRET"].encode("utf-8"))
+service = IdentityService(signer)
+token = signer.issue("demo-user", us_person=True, now=datetime.now(UTC), ttl_seconds=300)
+claims = service.authorize(token)
+```
+
+The HMAC signer is a demo only. A real deployment must use a vetted IdP, real US-person verification, and a secret from an approved secret store.
+
 ## Honesty limits
 
 This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready**.
@@ -93,6 +111,7 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - No CloudTrail organization trail or roughly seven-year audit retention is configured.
 - No live AWS Ground Station, command service, Aurora, or Strands Box integration is claimed until it is built and tested.
 - The schema tests use local PostgreSQL. No Aurora branch was created or tested by the agent. Views plus column grants are the default; Aurora masking behavior still needs branch verification.
+- The identity layer uses a demo HMAC signer. It does not prove a real person's status, MFA, or vetting. Replace it with a vetted IdP before any real use.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 

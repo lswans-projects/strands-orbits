@@ -45,6 +45,7 @@ class OrbitsConfig:
     max_tle_age_hours: float = 24.0
     anomaly_threshold_km: float = 10.0
     enable_basilisk: bool = False
+    revocation_max_seconds: float = 60.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> OrbitsConfig:
@@ -53,4 +54,5 @@ class OrbitsConfig:
             max_tle_age_hours=_number(source, "ORBITS_MAX_TLE_AGE_HOURS", 24.0),
             anomaly_threshold_km=_number(source, "ORBITS_ANOMALY_THRESHOLD_KM", 10.0),
             enable_basilisk=_boolean(source, "ORBITS_ENABLE_BASILISK", False),
+            revocation_max_seconds=_number(source, "ORBITS_REVOCATION_MAX_SECONDS", 60.0),
         )
