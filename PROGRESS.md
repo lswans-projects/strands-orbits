@@ -244,6 +244,13 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 125 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 19: conflict resolution sync
+
+- Wrote a regression test first. A held maneuver stayed held after the earlier queued maneuver expired because `resolve_conflict()` did not sync delivery outcomes.
+- `resolve_conflict()` now syncs terminal delivery state before checking conflicts.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 126 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

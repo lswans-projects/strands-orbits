@@ -1131,6 +1131,7 @@ class CommandGate:
     ) -> CommandResult:
         instant = _utc(now or datetime.now(UTC))
         self._sync_link()
+        self._sync_delivery()
         held = self._held.pop(command_id, None)
         if held is None:
             return CommandResult(command_id, "denied", "no held command", False)

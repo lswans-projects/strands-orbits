@@ -174,6 +174,22 @@ class SimRealismTest(unittest.TestCase):
 
         self.assertEqual(result.status, "queued")
 
+    def test_resolve_conflict_releases_terminal_queued_maneuver(self) -> None:
+        sim = self.make_sim(CommunicationModel(processing_delay_seconds=100))
+        gate = self.make_gate(sim)
+        first = self.command(command_id="stale-queued", expires_in=10)
+        first_approval = gate.approvals.approve(first, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(first, approval=first_approval, now=FAKE_EPOCH).status, "queued")
+        second = self.command(command_id="held-maneuver", expires_in=600)
+        second_approval = gate.approvals.approve(second, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(second, approval=second_approval, now=FAKE_EPOCH).status, "held")
+        sim.step(100)
+        self.assertEqual(gate.service.delivery_log[-1].status, "stale")
+
+        result = gate.resolve_conflict(second.command_id, now=sim.time)
+
+        self.assertEqual(result.status, "queued")
+
     def test_unverified_contact_window_is_not_used(self) -> None:
         window = ContactWindow(
             satellite_id="FAKE-1",
