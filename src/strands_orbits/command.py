@@ -137,6 +137,18 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def _command_text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"command {name} must be non-empty text")
+    return value
+
+
+def _command_instant(value: object, name: str) -> datetime:
+    if not isinstance(value, datetime):
+        raise ValueError(f"command {name} must be a datetime")
+    return _utc(value)
+
+
 @dataclass(frozen=True)
 class Command:
     command_id: str
@@ -148,18 +160,37 @@ class Command:
     live: bool = False
     requested_by: str = "agent"
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "command_id", _command_text(self.command_id, "command_id"))
+        object.__setattr__(self, "satellite_id", _command_text(self.satellite_id, "satellite_id"))
+        object.__setattr__(self, "kind", _command_text(self.kind, "kind"))
+        object.__setattr__(self, "requested_by", _command_text(self.requested_by, "requested_by"))
+        if not isinstance(self.parameters, Mapping):
+            raise ValueError("command parameters must be a mapping")
+        parameters = dict(self.parameters)
+        for name in parameters:
+            _command_text(name, "parameter name")
+        object.__setattr__(self, "parameters", parameters)
+        object.__setattr__(self, "issued_at", _command_instant(self.issued_at, "issued_at"))
+        object.__setattr__(self, "expires_at", _command_instant(self.expires_at, "expires_at"))
+        if not isinstance(self.live, bool):
+            raise ValueError("command live must be boolean")
+
     def digest(self) -> str:
-        payload = {
-            "command_id": self.command_id,
-            "satellite_id": self.satellite_id,
-            "kind": self.kind,
-            "parameters": dict(self.parameters),
-            "issued_at": self.issued_at.isoformat(),
-            "expires_at": self.expires_at.isoformat(),
-            "live": self.live,
-            "requested_by": self.requested_by,
-        }
-        encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
+        try:
+            payload = {
+                "command_id": self.command_id,
+                "satellite_id": self.satellite_id,
+                "kind": self.kind,
+                "parameters": dict(self.parameters),
+                "issued_at": self.issued_at.isoformat(),
+                "expires_at": self.expires_at.isoformat(),
+                "live": self.live,
+                "requested_by": self.requested_by,
+            }
+            encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
+        except (AttributeError, TypeError, ValueError, RecursionError) as exc:
+            raise ValueError("command content is invalid") from exc
         return hashlib.sha256(encoded).hexdigest()
 
 
@@ -911,11 +942,18 @@ class CommandGate:
         process: object | None = None,
         now: datetime | None = None,
     ) -> CommandResult:
+        if not isinstance(command, Command):
+            return CommandResult("", "denied", "command structure is invalid", False)
         instant = _utc(now or (self.sim.time if self.sim is not None else datetime.now(UTC)))
         self._sync_link()
         if not command.command_id or not command.satellite_id or not command.kind:
             return self._deny(command, "command identity is incomplete")
-        digest = command.digest()
+        try:
+            digest = command.digest()
+        except (AttributeError, TypeError, ValueError, RecursionError):
+            return self._deny(command, "command structure is invalid")
+        if not isinstance(command.parameters, Mapping):
+            return self._deny(command, "command structure is invalid")
         if command.command_id in self._results:
             if self._digests.get(command.command_id) == digest:
                 previous = self._results[command.command_id]

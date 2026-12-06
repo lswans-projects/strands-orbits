@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 import unittest
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from strands_orbits import (
@@ -204,6 +204,42 @@ class CommandGateTest(unittest.TestCase):
         result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
         self.assertEqual(result.status, "denied")
         self.assertIn("no real-satellite", result.reason)
+
+    def test_malformed_parameters_are_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self.command(parameters=None)
+        with self.assertRaises(ValueError):
+            self.command(parameters=[("delta_v_m_s", 1.0)])
+        with self.assertRaises(ValueError):
+            self.command(parameters={"delta_v_m_s": 1.0, 7: "seven"})
+
+    def test_naive_or_invalid_timestamps_are_rejected(self) -> None:
+        naive = datetime(2024, 1, 1, 12, 0)
+        with self.assertRaises(ValueError):
+            self.command(issued_at=naive)
+        with self.assertRaises(ValueError):
+            self.command(expires_at=naive)
+        with self.assertRaises(ValueError):
+            self.command(expires_at="2024-01-01T12:00:00+00:00")
+
+    def test_command_timestamps_are_normalized_to_utc(self) -> None:
+        eastern = timezone(timedelta(hours=-5))
+        command = self.command(issued_at=datetime(2024, 1, 1, 7, 0, tzinfo=eastern))
+        self.assertEqual(command.issued_at, FAKE_EPOCH)
+        self.assertIs(command.issued_at.tzinfo, UTC)
+
+    def test_empty_command_identity_is_rejected(self) -> None:
+        for field_name in ("command_id", "satellite_id", "kind"):
+            with self.subTest(field=field_name), self.assertRaises(ValueError):
+                self.command(**{field_name: ""})
+
+    def test_corrupted_command_fails_closed_at_gate(self) -> None:
+        command = self.command("ping")
+        object.__setattr__(command, "parameters", None)
+        result = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("structure", result.reason)
+        self.assertEqual(self.gate.service.execution_count, 0)
 
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):

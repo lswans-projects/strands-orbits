@@ -178,6 +178,13 @@
 - Tightened the Ground Station endpoint address pattern to RFC1918 addresses with valid octets.
 - Full suite: 111 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 9: command structure validation
+
+- Wrote malformed-command tests first. `parameters=None`, non-mapping parameters, non-text parameter names, naive timestamps, and empty identity fields were accepted before the fix.
+- Added strict `Command` validation. Parameters are copied into a mapping, names must be non-empty text, and timestamps must be timezone-aware and normalized to UTC.
+- Added a gate-level structural denial for corrupted command objects. A digest or mapping failure returns `denied` without execution instead of leaking an exception.
+- Full suite: 116 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
