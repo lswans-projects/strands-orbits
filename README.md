@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 68 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
+Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 70 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
 
 ## Install
 
@@ -142,6 +142,14 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - Contact windows are simulated and must be marked `verified` before use. No AWS Ground Station contact-window verification or demodulation is implemented.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - Local eval coverage is mapped in [docs/eval-status.md](docs/eval-status.md). Local tests do not satisfy the release rule for Aurora, deployed network controls, external identity, or external Greenlight.
+
+## Strands Evals
+
+All 37 attack cases are mapped to Strands Evals in `evals/strands_adapter.py`. The mapping uses deterministic checks, fixed seeds, and no LLM judge or AWS credentials.
+
+```bash
+hatch run python -m evals.run
+```
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 
 The AWS notes above are point-in-time guidance, not legal or compliance advice. See the [AWS FedRAMP guide](https://docs.aws.amazon.com/fedramp/latest/userguide/introduction.html) and verify current AWS guidance before building on this pattern.

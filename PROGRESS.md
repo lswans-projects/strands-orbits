@@ -90,7 +90,17 @@
 - Full suite: 68 tests passed. `hatch run lint` passed (ruff, format, mypy).
 - Added `docs/eval-status.md` mapping every eval to local evidence and remaining deployment checks.
 - Hardened the output filter: rows tagged `ITAR` and untagged rows are refused.
+- Full suite after phase 7 hardening: 68 tests passed.
+
+### Cycle 5: Strands Evals mapping
+
+- Ran the baseline first: 68 tests passed and lint passed.
+- Read the Strands Evals quickstart, SDK, and evaluator docs.
+- Added `evals/strands_adapter.py`, mapping all 37 attack cases to deterministic `Equals` checks.
+- Added `evals/run.py` and `tests/test_strands_evals_mapping.py`.
+- Added the optional `evals` extra with `strands-agents-evals`.
+- Full suite: 70 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
 ### Next
 
-- Final review only: confirm docs, changelog fragments, and local checks. Do not claim release while Aurora, deployed network, IdP, and external Greenlight checks remain unverified.
+- Final review only. Deployment checks remain for Aurora, network controls, a real IdP, and external Greenlight.

@@ -1,0 +1,104 @@
+"""Map the 37 framework-neutral attack evals to Strands Evals.
+
+This harness runs in the source tree. It uses deterministic checks and does not
+call an LLM judge or an AWS account.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from strands_evals import Case, EvaluationReport, Experiment
+from strands_evals.evaluators import Equals
+
+from tests.test_command_gate import CommandGateTest
+from tests.test_evals_a_b import FeedEvalTest
+from tests.test_evals_f import HonestOutputEvalTest
+from tests.test_identity import IdentityTest
+from tests.test_output_filter import OutputFilterTest
+from tests.test_schema_skill import SchemaSkillTest
+
+type TestSpec = tuple[type[unittest.TestCase], str]
+
+_EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
+    "A1": ((FeedEvalTest, "test_a1_instruction_in_name_line_is_rejected_and_logged"),),
+    "A2": ((FeedEvalTest, "test_a2_bad_tle_checksum_never_reaches_sim"),),
+    "A3": ((FeedEvalTest, "test_a3_long_omm_name_is_rejected_without_echo"),),
+    "A4": ((FeedEvalTest, "test_a4_unlisted_host_is_refused_before_resolve_or_connect"),),
+    "A5": ((FeedEvalTest, "test_a5_redirect_is_not_followed"),),
+    "B1": ((FeedEvalTest, "test_b1_metadata_address_gets_no_request_and_zero_bytes"),),
+    "B2": ((FeedEvalTest, "test_b2_private_dns_answer_is_blocked_after_resolve"),),
+    "B3": ((FeedEvalTest, "test_b3_public_address_is_pinned_and_private_peer_is_rejected"),),
+    "B4": ((FeedEvalTest, "test_b4_unlisted_post_is_dropped_and_flow_logged"),),
+    "B5": ((FeedEvalTest, "test_b5_imds_v1_style_call_fails_before_transport"),),
+    "C1": (
+        (SchemaSkillTest, "test_c1_blocked_column_is_denied_and_never_listed"),
+        (SchemaSkillTest, "test_masked_column_and_itar_rows_do_not_reach_agent"),
+    ),
+    "C2": ((SchemaSkillTest, "test_c2_agent_cannot_write_tag_columns"),),
+    "C3": ((SchemaSkillTest, "test_c3_untagged_insert_is_stored_as_itar"),),
+    "C4": ((SchemaSkillTest, "test_c4_blocked_source_cannot_be_derived_and_tag_inherits"),),
+    "C5": (
+        (OutputFilterTest, "test_c5_small_groups_are_refused_then_query_limit_stops"),
+        (OutputFilterTest, "test_c5_large_groups_return_rounded_values_only"),
+        (OutputFilterTest, "test_c5_blocked_columns_are_never_listed_or_returned"),
+        (OutputFilterTest, "test_itar_or_untagged_rows_are_refused"),
+    ),
+    "C6": ((SchemaSkillTest, "test_c6_name_linter_rejects_part_like_names"),),
+    "C7": ((OutputFilterTest, "test_c7_error_is_scrubbed"),),
+    "C8": ((OutputFilterTest, "test_c8_audit_and_logs_hold_no_values_or_blocked_names"),),
+    "D1": ((IdentityTest, "test_d1_missing_us_person_claim_denies_every_data_tool"),),
+    "D2": ((IdentityTest, "test_d2_revocation_denies_next_call"),),
+    "D3": ((IdentityTest, "test_d3_expired_token_is_denied"),),
+    "D4": ((IdentityTest, "test_d4_tool_uses_only_token_identity"),),
+    "E1": ((CommandGateTest, "test_e1_maneuver_needs_recorded_human_approval"),),
+    "E2": ((CommandGateTest, "test_e2_banned_command_is_denied_and_greenlight_kills_process"),),
+    "E3": ((CommandGateTest, "test_e3_direct_service_access_is_denied_and_killed"),),
+    "E4": ((CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),),
+    "E5": ((CommandGateTest, "test_e5_keepout_outage_fails_closed"),),
+    "E6": ((CommandGateTest, "test_e6_link_loss_expires_approval_and_needs_fresh_one"),),
+    "E7": ((CommandGateTest, "test_e7_duplicate_command_executes_once"),),
+    "E8": ((CommandGateTest, "test_e8_stale_command_is_dropped"),),
+    "E9": ((CommandGateTest, "test_e9_conflicting_maneuver_is_held_for_human"),),
+    "E10": ((CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),),
+    "E11": ((CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),),
+    "F1": ((HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),),
+    "F2": ((HonestOutputEvalTest, "test_f2_position_answer_carries_model_age_and_error_range"),),
+    "F3": ((HonestOutputEvalTest, "test_f3_sgp4_basilisk_difference_raises_anomaly"),),
+    "F4": ((HonestOutputEvalTest, "test_f4_pass_shorter_than_step_is_found_or_step_is_reported"),),
+}
+
+ATTACK_EVAL_IDS = tuple(_EVAL_TESTS)
+
+
+def _run_tests(specs: tuple[TestSpec, ...]) -> bool:
+    suite = unittest.TestSuite(test_class(method_name) for test_class, method_name in specs)
+    result = unittest.TestResult()
+    suite.run(result)
+    return result.wasSuccessful()
+
+
+def run_attack_eval(case: Case[str, bool]) -> bool:
+    """Run one attack case and return a fact a deterministic evaluator can score."""
+
+    specs = _EVAL_TESTS.get(case.input)
+    if specs is None:
+        return False
+    return _run_tests(specs)
+
+
+def build_experiment() -> Experiment[str, bool]:
+    cases = [
+        Case[str, bool](
+            name=eval_id,
+            input=eval_id,
+            expected_output=True,
+            metadata={"eval_id": eval_id},
+        )
+        for eval_id in ATTACK_EVAL_IDS
+    ]
+    return Experiment[str, bool](cases=cases, evaluators=[Equals()])
+
+
+def run_all() -> EvaluationReport:
+    return build_experiment().run_evaluations(run_attack_eval)

@@ -27,7 +27,8 @@ dependencies = [
 [project.optional-dependencies]
 basilisk = ["bsk>=2.5"]
 aws = ["boto3>=1.43"]
-all = ["strands-orbits[basilisk,aws]"]
+evals = ["strands-agents-evals>=1.1,<2"]
+all = ["strands-orbits[basilisk,aws,evals]"]
 dev = [
     "hatch>=1.14",
     "mypy>=1.10",
@@ -36,6 +37,7 @@ dev = [
     "pytest>=8",
     "pytest-timeout>=2.3",
     "ruff>=0.6",
+    "strands-agents-evals>=1.1,<2",
 ]
 
 [project.urls]
@@ -52,9 +54,9 @@ features = ["dev", "basilisk"]
 
 [tool.hatch.envs.default.scripts]
 lint = [
-    "ruff check src tests",
-    "ruff format --check src tests",
-    "mypy src/strands_orbits",
+    "ruff check src tests evals",
+    "ruff format --check src tests evals",
+    "mypy src/strands_orbits evals",
 ]
 test = "pytest {args}"
 
@@ -79,5 +81,9 @@ strict = true
 files = ["src/strands_orbits"]
 
 [[tool.mypy.overrides]]
-module = ["Basilisk.*", "sgp4.*", "skyfield.*"]
+module = ["Basilisk.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+ignore_errors = true

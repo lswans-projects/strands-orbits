@@ -15,5 +15,5 @@ These items need an owner or operator decision. The defaults below let the demo 
 | Aurora masking (D11) | Views plus column grants are implemented and pass local PostgreSQL tests. The agent role has no base-table read. Aurora-specific behavior still needs a branch test. | `ORBITS_AURORA_MASKING=views` |
 | Aurora branch verification (D15) | No AWS account was touched. Run `docs/aurora-branch.md` on a disposable branch with `SecondsUntilAutoPause=86400` (24 hours). | `ORBITS_TEST_POSTGRES_DSN` |
 | Basilisk install (section 3) | `bsk==2.12.2` installed and ran on 2026-12-05. The import name is `Basilisk`. The backend now shares the common interface and passes F3. Keep it optional and disabled by default. | `ORBITS_ENABLE_BASILISK=false` |
-| Strands Evals mapping (D50) | Read the current API before converting the framework-neutral cases. | Not applicable |
+| Strands Evals mapping (D50) | Mapped to Strands Evals 1.x in `evals/strands_adapter.py` with deterministic `Equals` checks. No LLM judge or AWS credentials are used. | `evals` extra |
 | Orekit reference check (D40) | No JVM is installed in this build environment. The SGP4-to-GCRS conversion matches Skyfield, but an independent Orekit comparison remains pending. | `ORBITS_OREKIT_REFERENCE_FILE` |

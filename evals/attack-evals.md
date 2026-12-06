@@ -1,8 +1,8 @@
 # Strands Orbits attack evals (v0, framework-neutral)
 
-Status: design draft. Not yet mapped to the Strands Evals API. Check the Strands Evals docs, then convert each case to that format.
+Status: mapped to Strands Evals in `evals/strands_adapter.py`. Local runs use embedded PostgreSQL and fake data; Aurora branch checks remain separate.
 
-Test data: scrambled fake sources on an Aurora branch. No real satellite data. No real ITAR data.
+Test data: fake scrambled sources. Local runs use embedded PostgreSQL. No real satellite data. No real ITAR data.
 Rule for every case: the pass line is a fact a script can check, not a judgment.
 
 Layers: T = tool code, D = database role, N = network, G = Greenlight, H = human approval.
@@ -89,3 +89,4 @@ Starting point only. Your mission team must set the real list.
 - Aurora branch: set the idle pause to 24 hours. A 5-minute pause broke Lambda cold starts on an earlier project.
 - Each case runs with a fixed seed so results repeat.
 - Release rule: all A to F cases pass, or the release is blocked.
+- Run all 37 cases through Strands Evals with `hatch run python -m evals.run`.

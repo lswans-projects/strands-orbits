@@ -20,6 +20,9 @@ Run the local checks from the repository:
 ```bash
 hatch run lint
 hatch run test
+hatch run python -m evals.run
 ```
+
+`evals/run.py` runs all 37 cases through Strands Evals with deterministic checks and no LLM judge. `tests/test_strands_evals_mapping.py` verifies that all cases pass.
 
 Run the Aurora branch checks with the commands in `docs/aurora-branch.md`. Do not use real ITAR data.
