@@ -4,7 +4,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from strands_orbits import FeedFetcher, SourceRegistry, SourceSpec, TransportResponse, ValidatedFeedStore
+from strands_orbits import FeedFetcher, FetchResult, SourceRegistry, SourceSpec, TransportResponse, ValidatedFeedStore
 from tests.helpers import FAKE_TLE_LINE1, FAKE_TLE_LINE2
 
 
@@ -39,6 +39,18 @@ class FeedStoreTest(unittest.TestCase):
             store = ValidatedFeedStore(Path(directory))
             with self.assertRaises(ValueError):
                 store.read(Path(directory).parent / "outside.json")
+
+    def test_store_rejects_naive_fetched_at(self) -> None:
+        result = FetchResult(
+            source_host="feed.test",
+            url="https://feed.test/tle",
+            pinned_address="93.184.216.34",
+            records=(),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            store = ValidatedFeedStore(Path(directory))
+            with self.assertRaises(ValueError):
+                store.write(result, fetched_at=datetime(2024, 1, 1))
 
     def test_store_rejects_malformed_timestamp(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
