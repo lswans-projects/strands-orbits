@@ -457,6 +457,13 @@
 - Added the regression to the F1 attack-eval mapping.
 - Full suite: 155 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 51: non-finite backend states
+
+- Wrote a regression test first. A backend returning NaN position data produced a valid-looking estimate.
+- `observe()` and `cross_check()` now raise `PropagationError` for non-finite backend states.
+- Added the regression to the F2 attack-eval mapping.
+- Full suite: 156 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -12,7 +12,7 @@ from typing import Any, ClassVar, Protocol
 from .backend import OrbitBackend, load_backend
 from .communication import CommunicationModel
 from .config import OrbitsConfig
-from .errors import AnomalyDetected, TLEAgeExceeded
+from .errors import AnomalyDetected, PropagationError, TLEAgeExceeded
 from .geometry import as_utc, state_in_frame
 from .models import (
     Action,
@@ -22,6 +22,7 @@ from .models import (
     PassSearchResult,
     PositionEstimate,
     RunResult,
+    StateVector,
 )
 from .passes import find_passes
 from .policy import CallablePolicy, Policy, PolicyCallable
@@ -41,6 +42,10 @@ _ERROR_BASIS = "demo planning envelope, not a covariance or guaranteed bound"
 def _error_range_km(age_hours: float) -> tuple[float, float]:
     age_days = abs(age_hours) / 24.0
     return (0.0, max(1.0, 1.0 + age_days))
+
+
+def _state_is_finite(state: StateVector) -> bool:
+    return all(math.isfinite(value) for value in (*state.position_km, *state.velocity_km_s))
 
 
 class QueueProcessor(Protocol):
@@ -216,6 +221,8 @@ class Simulation:
         instant = as_utc(when) if when is not None else self.time
         age_hours = self._check_tle_age(sat, instant)
         state = self.backend.propagate(sat.tle, instant)
+        if not _state_is_finite(state):
+            raise PropagationError(f"{self.backend.model} returned a non-finite state")
         return PositionEstimate(
             satellite=sat.name,
             model=self.backend.model,
@@ -267,6 +274,8 @@ class Simulation:
         first = self.backend.propagate(sat.tle, instant)
         other = self._make_backend(other_backend)
         second = other.propagate(sat.tle, instant)
+        if not _state_is_finite(first) or not _state_is_finite(second):
+            raise PropagationError("backend returned a non-finite state")
         first_gcrs = state_in_frame(first, "GCRS", instant)
         second_gcrs = state_in_frame(second, "GCRS", instant)
         difference = math.sqrt(

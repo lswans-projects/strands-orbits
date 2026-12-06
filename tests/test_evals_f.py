@@ -5,8 +5,29 @@ import unittest
 from datetime import timedelta
 from unittest.mock import patch
 
-from strands_orbits import TLE, GroundStation, Simulation, TLEAgeExceeded
+from strands_orbits import (
+    TLE,
+    GroundStation,
+    OrbitBackend,
+    PropagationError,
+    Simulation,
+    StateVector,
+    TLEAgeExceeded,
+)
 from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
+
+
+class _NaNBackend(OrbitBackend):
+    name = "nan"
+    model = "NaN"
+    frame = "GCRS"
+
+    def propagate(self, tle: TLE, when: object) -> StateVector:
+        return StateVector(
+            position_km=(float("nan"), 0.0, 0.0),
+            velocity_km_s=(0.0, 0.0, 0.0),
+            frame="GCRS",
+        )
 
 
 class HonestOutputEvalTest(unittest.TestCase):
@@ -33,6 +54,14 @@ class HonestOutputEvalTest(unittest.TestCase):
         sat = sim.add_satellite("FAKE-1", self.tle)
         with self.assertRaises(TLEAgeExceeded):
             sim.cross_check(sat, FAKE_EPOCH + timedelta(hours=25), other_backend="skyfield")
+
+    def test_non_finite_backend_state_is_refused(self) -> None:
+        sim = Simulation(backend=_NaNBackend())
+        sat = sim.add_satellite("FAKE-1", self.tle)
+        with self.assertRaises(PropagationError):
+            sim.observe(sat, FAKE_EPOCH)
+        with self.assertRaises(PropagationError):
+            sim.cross_check(sat, FAKE_EPOCH, other_backend="sgp4")
 
     def test_f2_position_answer_carries_model_age_and_error_range(self) -> None:
         sim = Simulation()
