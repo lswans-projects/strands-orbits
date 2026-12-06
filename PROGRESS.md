@@ -484,6 +484,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 157 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 55: malformed approval objects
+
+- Wrote a regression test first. A dict passed as an approval leaked `AttributeError` from the approval verifier.
+- `ApprovalAuthority.verify()` now rejects non-`HumanApproval` objects.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 158 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

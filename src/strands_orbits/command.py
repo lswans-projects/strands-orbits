@@ -344,6 +344,8 @@ class ApprovalAuthority:
         return signed
 
     def verify(self, approval: HumanApproval, command: Command, now: datetime) -> bool:
+        if not isinstance(approval, HumanApproval):
+            return False
         issued = self._issued.get(approval.approval_id)
         if issued is None or issued != approval:
             return False
