@@ -443,6 +443,13 @@
 - Added the regression to the E6 attack-eval mapping.
 - Full suite: 153 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 49: stale pass-search refusal
+
+- Wrote a regression test first. `find_passes()` bypassed the stale-TLE refusal used by `plan()`.
+- `Simulation.find_passes()` now checks TLE age at both window endpoints.
+- Added the regression to the F1 attack-eval mapping.
+- Full suite: 154 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

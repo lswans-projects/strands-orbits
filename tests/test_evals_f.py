@@ -20,6 +20,14 @@ class HonestOutputEvalTest(unittest.TestCase):
             sim.plan(sat, FAKE_EPOCH + timedelta(hours=25))
         self.assertIn("refus", str(caught.exception).lower())
 
+    def test_f1_pass_search_refuses_old_tle(self) -> None:
+        sim = Simulation(max_tle_age_hours=24)
+        sat = sim.add_satellite("FAKE-1", self.tle)
+        station = GroundStation("FAKE-GROUND", latitude_deg=0.0, longitude_deg=0.0)
+        start = FAKE_EPOCH + timedelta(hours=25)
+        with self.assertRaises(TLEAgeExceeded):
+            sim.find_passes(sat, station, start, start + timedelta(minutes=15))
+
     def test_f2_position_answer_carries_model_age_and_error_range(self) -> None:
         sim = Simulation()
         sat = sim.add_satellite("FAKE-1", self.tle)

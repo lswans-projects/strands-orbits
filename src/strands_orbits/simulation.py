@@ -205,12 +205,16 @@ class Simulation:
         except KeyError as exc:
             raise KeyError(f"no satellite {satellite!r} in this simulation") from exc
 
+    def _check_tle_age(self, sat: Satellite, when: datetime) -> float:
+        age_hours = (when - sat.tle.epoch).total_seconds() / 3600.0
+        if abs(age_hours) > self.max_tle_age_hours:
+            raise TLEAgeExceeded(abs(age_hours), self.max_tle_age_hours)
+        return age_hours
+
     def _observe(self, satellite: str | Satellite, when: datetime | None = None) -> PositionEstimate:
         sat = self._resolve(satellite)
         instant = as_utc(when) if when is not None else self.time
-        age_hours = (instant - sat.tle.epoch).total_seconds() / 3600.0
-        if abs(age_hours) > self.max_tle_age_hours:
-            raise TLEAgeExceeded(abs(age_hours), self.max_tle_age_hours)
+        age_hours = self._check_tle_age(sat, instant)
         state = self.backend.propagate(sat.tle, instant)
         return PositionEstimate(
             satellite=sat.name,
@@ -318,13 +322,17 @@ class Simulation:
         elevation_mask_deg: float = 10.0,
     ) -> PassSearchResult:
         sat = self._resolve(satellite)
+        start_utc = as_utc(start)
+        end_utc = as_utc(end)
+        self._check_tle_age(sat, start_utc)
+        self._check_tle_age(sat, end_utc)
         return find_passes(
             self.backend,
             sat.tle,
             satellite=sat.name,
             station=station,
-            start=start,
-            end=end,
+            start=start_utc,
+            end=end_utc,
             step_seconds=step_seconds,
             elevation_mask_deg=elevation_mask_deg,
         )

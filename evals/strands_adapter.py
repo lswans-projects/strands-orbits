@@ -111,7 +111,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),
         (AgentToolTest, "test_gate_tool_describe_reflects_sim_estop"),
     ),
-    "F1": ((HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),),
+    "F1": (
+        (HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),
+        (HonestOutputEvalTest, "test_f1_pass_search_refuses_old_tle"),
+    ),
     "F2": ((HonestOutputEvalTest, "test_f2_position_answer_carries_model_age_and_error_range"),),
     "F3": ((HonestOutputEvalTest, "test_f3_sgp4_basilisk_difference_raises_anomaly"),),
     "F4": ((HonestOutputEvalTest, "test_f4_pass_shorter_than_step_is_found_or_step_is_reported"),),
