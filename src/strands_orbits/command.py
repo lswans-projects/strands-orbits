@@ -1209,6 +1209,9 @@ class CommandGate:
         except (CommandExpired, PermissionError):
             self._conflicts.pop(spec.conflict_key, None)
             return self._deny(command, "command service refused")
+        except Exception:
+            self._conflicts.pop(spec.conflict_key, None)
+            return self._deny(command, "command service error")
         if result.status in {"executed", "queued", "held"}:
             self._results[command_id] = result
             self._digests[command_id] = digest

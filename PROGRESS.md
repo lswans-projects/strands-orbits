@@ -505,6 +505,13 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 160 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 58: conflict-resolution service errors
+
+- Wrote a regression test first. A communication failure during `resolve_conflict()` leaked an exception.
+- `resolve_conflict()` now returns `denied` and releases the conflict hold on service errors.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 161 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

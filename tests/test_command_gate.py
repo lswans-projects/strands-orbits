@@ -297,6 +297,25 @@ class CommandGateTest(unittest.TestCase):
         fresh = self.gate.approvals.approve(second, "alice", now=later)
         self.assertEqual(self.gate.submit(second, approval=fresh, now=later).status, "executed")
 
+    def test_resolve_conflict_service_error_is_denied(self) -> None:
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH).status,
+            "held",
+        )
+        self.gate.complete(first.command_id)
+        self.sim.communication = object()  # type: ignore[assignment]
+
+        result = self.gate.resolve_conflict(second.command_id, now=FAKE_EPOCH)
+
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
             CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)
