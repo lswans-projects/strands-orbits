@@ -173,7 +173,7 @@ npx playwright install chromium
 npm run test:ui
 ```
 
-These checks open local files only. They do not test a deployed service or prove simulator accuracy against independent truth.
+These checks open local files only. They do not test a deployed service or prove simulator accuracy against independent truth. The report remains readable with JavaScript disabled.
 
 ## Native CloudFormation templates
 

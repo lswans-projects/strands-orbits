@@ -149,7 +149,8 @@
 - Added cfn-lint to the dev extra and structural tests for both templates. cfn-lint passes, and both templates are included in the wheel.
 - Verified `hatch build`; the wheel contains `strands_orbits/templates/`.
 - Added a dependency so the dataflow endpoint config is created after its endpoint group.
-- Full suite: 100 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 5 passed.
+- Added a no-JavaScript Playwright check. The report now shows all sections and hides unusable navigation when scripting is disabled.
+- Full suite: 100 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
 ### Next
 

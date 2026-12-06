@@ -461,6 +461,7 @@ def render_report(evidence: Mapping[str, object]) -> str:
     code {{ overflow-wrap: anywhere; }}
     @media (max-width: 40rem) {{ table, thead, tbody, tr, th, td {{ display: block; }} }}
   </style>
+  <noscript><style>main section[hidden] {{ display: block !important; }} nav {{ display: none; }}</style></noscript>
 </head>
 <body>
   <header>

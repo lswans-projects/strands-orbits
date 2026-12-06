@@ -120,6 +120,18 @@ test("communication flow shows delay and link-loss invalidation", async ({ page 
   expect(observed.errors).toEqual([]);
 });
 
+test("report remains readable without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto(reportUrl);
+
+  await expect(page.locator("#simulation-only")).toBeVisible();
+  await expect(page.locator("#data-source")).toBeVisible();
+  await expect(page.locator("#policy")).toBeVisible();
+  await expect(page.locator("#communication")).toBeVisible();
+  await context.close();
+});
+
 test("section controls work by keyboard and on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await page.goto(reportUrl);
