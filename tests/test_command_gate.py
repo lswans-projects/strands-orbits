@@ -316,6 +316,25 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 1)
 
+    def test_held_maneuver_rechecks_power_before_resolution(self) -> None:
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH).status,
+            "held",
+        )
+        self.sim.power_model = StaticPowerModel(5.0, required_watts=20.0)
+        self.gate.complete(first.command_id)
+
+        result = self.gate.resolve_conflict(second.command_id, now=FAKE_EPOCH)
+
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
             CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)

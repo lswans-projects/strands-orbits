@@ -512,6 +512,14 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 161 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 59: held-maneuver safety recheck
+
+- Wrote a regression test first. A held maneuver executed after power dropped below the payload limit.
+- `resolve_conflict()` now re-runs keep-out and power checks before execution.
+- Refactored the shared safety check used by `submit()` and `resolve_conflict()`.
+- Added the regression to the E10 attack-eval mapping.
+- Full suite: 162 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

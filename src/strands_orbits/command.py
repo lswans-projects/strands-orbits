@@ -1039,6 +1039,27 @@ class CommandGate:
                     return "parameter value is outside its limit"
         return None
 
+    def _maneuver_safety_denial(
+        self,
+        command: Command,
+        spec: CommandSpec,
+        instant: datetime,
+    ) -> CommandResult | None:
+        if not spec.maneuver:
+            return None
+        decision = self.safety.check(command, self.sim, instant)
+        if not decision.allowed:
+            return self._deny(command, decision.reason, decision.volume_name)
+        if self.sim is not None:
+            status = self.sim.power_status(command.satellite_id)
+            payload_ok = self.sim.payload_model.can_operate(status)
+        else:
+            status = PowerStatus(available_watts=100.0, required_watts=20.0)
+            payload_ok = True
+        if not status.ok or not payload_ok:
+            return self._deny(command, "power too low for payload")
+        return None
+
     def submit(
         self,
         command: Command,
@@ -1107,18 +1128,9 @@ class CommandGate:
                 return self._deny(command, "human approval required")
             if not self.approvals.verify(approval, command, instant):
                 return self._deny(command, "human approval invalid or expired")
-        if spec.maneuver:
-            decision = self.safety.check(command, self.sim, instant)
-            if not decision.allowed:
-                return self._deny(command, decision.reason, decision.volume_name)
-            if self.sim is not None:
-                status = self.sim.power_status(command.satellite_id)
-                payload_ok = self.sim.payload_model.can_operate(status)
-            else:
-                status = PowerStatus(available_watts=100.0, required_watts=20.0)
-                payload_ok = True
-            if not status.ok or not payload_ok:
-                return self._deny(command, "power too low for payload")
+        denial = self._maneuver_safety_denial(command, spec, instant)
+        if denial is not None:
+            return denial
         if spec.conflict_key:
             active = self._conflicts.get(spec.conflict_key)
             if active is not None and active != command.command_id:
@@ -1202,6 +1214,9 @@ class CommandGate:
             return result
         if approval is None or not self.approvals.verify(approval, command, instant):
             return self._deny(command, "human approval invalid or expired")
+        denial = self._maneuver_safety_denial(command, spec, instant)
+        if denial is not None:
+            return denial
         self._conflicts[spec.conflict_key] = command_id
         receipt = self.service.issue_receipt(command, gate_token=self._gate_token)
         try:

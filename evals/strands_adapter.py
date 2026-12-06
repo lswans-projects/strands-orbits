@@ -111,7 +111,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_expired_held_approval_can_be_retried"),
         (CommandGateTest, "test_resolve_conflict_service_error_is_denied"),
     ),
-    "E10": ((CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),),
+    "E10": (
+        (CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),
+        (CommandGateTest, "test_held_maneuver_rechecks_power_before_resolution"),
+    ),
     "E11": (
         (CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),
         (AgentToolTest, "test_gate_tool_describe_reflects_sim_estop"),
