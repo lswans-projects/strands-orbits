@@ -50,6 +50,12 @@ class TLEValidationTest(unittest.TestCase):
         with self.assertRaises(TLEError):
             TLE(name="FAKE-SAT", line1=line1, line2=line2)
 
+    def test_control_characters_in_tle_lines_are_rejected(self) -> None:
+        body = FAKE_TLE_LINE1[:-1]
+        line1 = add_checksum(body[:7] + "\t" + body[8:])
+        with self.assertRaises(TLEError):
+            TLE(name="FAKE-SAT", line1=line1, line2=FAKE_TLE_LINE2)
+
     def test_feed_rejection_is_fail_closed_without_sink_calls(self) -> None:
         sink: list[TLE] = []
         line2 = _line2_with(8, 16, "999.9999")

@@ -311,6 +311,13 @@
 - Added the regression to the A2 attack-eval mapping.
 - Full suite: 135 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 29: TLE control character rejection
+
+- Wrote a regression test first. A tab in a TLE element line passed direct `TLE` construction.
+- `TLE` now rejects control characters as well as non-ASCII text.
+- Added the regression to the A2 attack-eval mapping.
+- Full suite: 136 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

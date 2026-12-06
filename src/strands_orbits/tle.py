@@ -69,6 +69,8 @@ class TLE:
                 raise TLEError(f"TLE {label} must be 69 characters, got {len(line)}")
             if any(ord(char) > 127 for char in line):
                 raise TLEError(f"TLE {label} must be ASCII")
+            if any(ord(char) < 32 or ord(char) == 127 for char in line):
+                raise TLEError(f"TLE {label} must not contain control characters")
             if not line.startswith(prefix):
                 raise TLEError(f"TLE {label} must start with {prefix!r}")
             if not _checksum_ok(line):
