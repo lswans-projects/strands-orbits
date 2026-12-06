@@ -115,6 +115,7 @@ Resources:
 
   DataflowEndpointConfig:
     Type: AWS::GroundStation::Config
+    DependsOn: DataflowEndpointGroup
     Properties:
       Name:
         Fn::Sub: "${AWS::StackName}-dataflow-endpoint"

@@ -110,6 +110,7 @@ class GroundStationTemplateTest(unittest.TestCase):
         self.assertEqual(tracking["Type"], "AWS::GroundStation::Config")
         self.assertEqual(downlink["Type"], "AWS::GroundStation::Config")
         self.assertEqual(endpoint_config["Type"], "AWS::GroundStation::Config")
+        self.assertEqual(endpoint_config["DependsOn"], "DataflowEndpointGroup")
         self.assertEqual(endpoint_group["Type"], "AWS::GroundStation::DataflowEndpointGroup")
         self.assertEqual(mission["Properties"]["TrackingConfigArn"], {"Ref": "TrackingConfig"})
         self.assertEqual(

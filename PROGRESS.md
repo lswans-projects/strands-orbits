@@ -148,6 +148,7 @@
 - Added `templates/ground-station-contact.yaml` with a tracking config, antenna downlink config, private dataflow endpoint group, and downlink-only mission profile. It has no uplink or command path.
 - Added cfn-lint to the dev extra and structural tests for both templates. cfn-lint passes, and both templates are included in the wheel.
 - Verified `hatch build`; the wheel contains `strands_orbits/templates/`.
+- Added a dependency so the dataflow endpoint config is created after its endpoint group.
 - Full suite: 100 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 5 passed.
 
 ### Next
