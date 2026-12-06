@@ -778,6 +778,16 @@ class SimulatedCommandService:
                 processing_delay,
                 contact_verified,
             )
+        except Exception:
+            return self._record_result(
+                command,
+                "denied",
+                "simulated command service error",
+                now,
+                light_time,
+                processing_delay,
+                contact_verified,
+            )
         self.executions.append(command)
         record = self._append_record(
             command,

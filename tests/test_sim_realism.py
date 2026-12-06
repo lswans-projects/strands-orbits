@@ -221,6 +221,19 @@ class SimRealismTest(unittest.TestCase):
 
         self.assertEqual(result.status, "executed")
 
+    def test_missing_satellite_at_delivery_is_denied(self) -> None:
+        sim = self.make_sim(CommunicationModel(processing_delay_seconds=100))
+        gate = self.make_gate(sim)
+        command = self.command(expires_in=600)
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(command, approval=approval, now=FAKE_EPOCH).status, "queued")
+        del sim._satellites["FAKE-1"]
+
+        sim.step(100)
+
+        self.assertEqual(gate.service.execution_count, 0)
+        self.assertEqual(gate.service.delivery_log[-1].status, "denied")
+
     def test_unverified_contact_window_is_not_used(self) -> None:
         window = ContactWindow(
             satellite_id="FAKE-1",
