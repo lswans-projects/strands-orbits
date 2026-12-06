@@ -6,6 +6,7 @@ gate; human approval and e-stop clearance are deliberately not exposed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -68,7 +69,11 @@ def _passes(result: PassSearchResult) -> dict[str, object]:
 
 def _satellite_tool_name(name: str) -> str:
     safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "satellite"
-    return f"orbits_sat_{safe}"[:64]
+    base = f"orbits_sat_{safe}"
+    if len(base) <= 64:
+        return base
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+    return f"{base[:55]}_{digest}"
 
 
 def simulation_tool(sim: Simulation) -> Any:

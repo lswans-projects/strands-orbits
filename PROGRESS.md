@@ -198,6 +198,12 @@
 - Added service-level queue expiry. Removed commands are recorded stale and cannot execute on later simulation steps.
 - Full suite: 118 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 12: tool name uniqueness
+
+- Wrote a regression test first. Two long satellite names sharing the first 53 characters produced one truncated Strands tool name.
+- Added a stable hash suffix when a tool name exceeds 64 characters. Distinct long names now stay distinct.
+- Full suite: 119 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

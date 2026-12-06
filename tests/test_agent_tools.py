@@ -175,6 +175,18 @@ class AgentToolTest(unittest.TestCase):
             {"orbits_sim", "orbits_sat_FAKE-1", "orbits_command_gate"},
         )
 
+    def test_long_satellite_names_get_unique_tool_names(self) -> None:
+        sim = self.make_sim()
+        first = "SAT-" + "A" * 70
+        second = "SAT-" + "A" * 69 + "B"
+        sim.add_satellite(first, TLE(name="FAKE-LONG-ONE", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2))
+        sim.add_satellite(second, TLE(name="FAKE-LONG-TWO", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2))
+
+        names = {sim.satellites[first].tool.tool_name, sim.satellites[second].tool.tool_name}
+
+        self.assertEqual(len(names), 2)
+        self.assertTrue(all(len(name) <= 64 for name in names))
+
 
 if __name__ == "__main__":
     unittest.main()
