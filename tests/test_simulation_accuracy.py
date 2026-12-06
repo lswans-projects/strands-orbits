@@ -20,6 +20,7 @@ from strands_orbits import (
     CommunicationModel,
     GroundStation,
     Simulation,
+    StateVector,
 )
 from strands_orbits.geometry import elevation_deg, state_in_frame, timescale
 from strands_orbits.passes import find_passes
@@ -113,8 +114,12 @@ class SimulatorAccuracyTest(unittest.TestCase):
         class DummyBackend:
             model = "Dummy"
 
-            def propagate(self, tle: TLE, when: datetime) -> None:
-                return None
+            def propagate(self, tle: TLE, when: datetime) -> StateVector:
+                return StateVector(
+                    position_km=(0.0, 0.0, 0.0),
+                    velocity_km_s=(0.0, 0.0, 0.0),
+                    frame="GCRS",
+                )
 
         start = FAKE_EPOCH
         station = GroundStation("FAKE-GROUND", latitude_deg=0.0, longitude_deg=0.0)

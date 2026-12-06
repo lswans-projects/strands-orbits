@@ -464,6 +464,13 @@
 - Added the regression to the F2 attack-eval mapping.
 - Full suite: 156 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 52: non-finite pass-search states
+
+- Extended the non-finite backend regression to `find_passes()`.
+- Pass search and crossing refinement now reject non-finite states with `PropagationError`.
+- Updated the synthetic pass-search backend to return finite states.
+- Full suite: 156 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

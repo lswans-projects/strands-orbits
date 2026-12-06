@@ -6,9 +6,17 @@ import math
 from datetime import datetime
 
 from .backend import OrbitBackend
+from .errors import PropagationError
 from .geometry import as_utc, elevation_deg
-from .models import GroundStation, PassSearchResult, PassWindow
+from .models import GroundStation, PassSearchResult, PassWindow, StateVector
 from .tle import TLE
+
+
+def _propagate(backend: OrbitBackend, tle: TLE, when: datetime) -> StateVector:
+    state = backend.propagate(tle, when)
+    if not all(math.isfinite(value) for value in (*state.position_km, *state.velocity_km_s)):
+        raise PropagationError("backend returned a non-finite state")
+    return state
 
 
 def _bisect_crossing(
@@ -25,7 +33,7 @@ def _bisect_crossing(
     high = above
     for _ in range(32):
         midpoint = low + (high - low) / 2
-        state = backend.propagate(tle, midpoint)
+        state = _propagate(backend, tle, midpoint)
         if elevation_deg(state, station, midpoint) >= mask_deg:
             high = midpoint
         else:
@@ -65,7 +73,7 @@ def find_passes(
     effective_step = min(step_seconds, safe_step) / 2.0
     sample_count = max(1, math.ceil((end_utc - start_utc).total_seconds() / effective_step))
     times = [start_utc + (end_utc - start_utc) * index / sample_count for index in range(sample_count + 1)]
-    elevations = [elevation_deg(backend.propagate(tle, when), station, when) for when in times]
+    elevations = [elevation_deg(_propagate(backend, tle, when), station, when) for when in times]
 
     passes: list[PassWindow] = []
     open_start: datetime | None = times[0] if elevations[0] >= elevation_mask_deg else None
@@ -75,7 +83,7 @@ def find_passes(
         left_time, right_time = times[index], times[index + 1]
         left_elevation, right_elevation = elevations[index], elevations[index + 1]
         midpoint = left_time + (right_time - left_time) / 2
-        midpoint_elevation = elevation_deg(backend.propagate(tle, midpoint), station, midpoint)
+        midpoint_elevation = elevation_deg(_propagate(backend, tle, midpoint), station, midpoint)
         open_peak = max(open_peak, left_elevation, midpoint_elevation, right_elevation)
 
         left_above = left_elevation >= elevation_mask_deg

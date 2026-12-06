@@ -62,6 +62,13 @@ class HonestOutputEvalTest(unittest.TestCase):
             sim.observe(sat, FAKE_EPOCH)
         with self.assertRaises(PropagationError):
             sim.cross_check(sat, FAKE_EPOCH, other_backend="sgp4")
+        with self.assertRaises(PropagationError):
+            sim.find_passes(
+                sat,
+                GroundStation("FAKE-GROUND", latitude_deg=0.0, longitude_deg=0.0),
+                FAKE_EPOCH,
+                FAKE_EPOCH + timedelta(minutes=15),
+            )
 
     def test_f2_position_answer_carries_model_age_and_error_range(self) -> None:
         sim = Simulation()
