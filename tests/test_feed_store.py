@@ -52,6 +52,18 @@ class FeedStoreTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.write(result, fetched_at=datetime(2024, 1, 1))
 
+    def test_store_rejects_non_datetime_fetched_at(self) -> None:
+        result = FetchResult(
+            source_host="feed.test",
+            url="https://feed.test/tle",
+            pinned_address="93.184.216.34",
+            records=(),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            store = ValidatedFeedStore(Path(directory))
+            with self.assertRaises(ValueError):
+                store.write(result, fetched_at="2024-01-01")  # type: ignore[arg-type]
+
     def test_store_rejects_malformed_timestamp(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store = ValidatedFeedStore(Path(directory))

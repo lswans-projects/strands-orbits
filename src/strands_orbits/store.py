@@ -36,7 +36,9 @@ class ValidatedFeedStore:
         self.max_bytes = max_bytes
 
     def write(self, result: FetchResult, *, fetched_at: datetime | None = None) -> Path:
-        if fetched_at is not None and (fetched_at.tzinfo is None or fetched_at.utcoffset() is None):
+        if fetched_at is not None and (
+            not isinstance(fetched_at, datetime) or fetched_at.tzinfo is None or fetched_at.utcoffset() is None
+        ):
             raise ValueError("feed store timestamp must be timezone-aware")
         timestamp = (fetched_at or datetime.now(UTC)).astimezone(UTC)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)

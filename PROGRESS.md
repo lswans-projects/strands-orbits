@@ -390,6 +390,12 @@
 - Writes now reject naive timestamps, matching the read-side requirement.
 - Full suite: 146 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 41: store timestamp type validation
+
+- Wrote a regression test first. A string `fetched_at` leaked `AttributeError` during store writes.
+- `ValidatedFeedStore.write()` now raises `ValueError` for non-datetime and naive timestamps.
+- Full suite: 147 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
