@@ -142,6 +142,24 @@ class SimRealismTest(unittest.TestCase):
         self.assertEqual(result.status, "no_contact")
         self.assertEqual(gate.service.execution_count, 0)
 
+    def test_verified_window_wins_over_overlapping_unverified_window(self) -> None:
+        unverified = ContactWindow(
+            satellite_id="FAKE-1",
+            start=FAKE_EPOCH - timedelta(seconds=1),
+            end=FAKE_EPOCH + timedelta(seconds=20),
+            ground_station="FAKE-GS",
+            verified=False,
+        )
+        verified = ContactWindow(
+            satellite_id="FAKE-1",
+            start=FAKE_EPOCH - timedelta(seconds=1),
+            end=FAKE_EPOCH + timedelta(seconds=20),
+            ground_station="FAKE-GS",
+            verified=True,
+        )
+        model = CommunicationModel(contact_windows=(unverified, verified))
+        self.assertEqual(model.in_contact("FAKE-1", FAKE_EPOCH), (True, True))
+
     def test_geometry_light_time_is_positive(self) -> None:
         from strands_orbits import GroundStation
 

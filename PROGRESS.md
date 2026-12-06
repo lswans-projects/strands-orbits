@@ -204,6 +204,12 @@
 - Added a stable hash suffix when a tool name exceeds 64 characters. Distinct long names now stay distinct.
 - Full suite: 119 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 13: contact window precedence
+
+- Wrote a regression test first. An unverified window listed before a verified overlapping window denied contact.
+- Contact lookup now considers only verified windows. Unverified windows cannot hide a verified contact.
+- Full suite: 120 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 119 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
+Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 120 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
 
 ## Install
 
@@ -105,7 +105,7 @@ The HMAC signer is a demo only. A real deployment must use a vetted IdP, real US
 
 ## Sim realism
 
-`CommunicationModel` adds light-time and processing delay, seeded drops, contact windows, and a delivery queue. `Simulation.step()` delivers due commands and expires commands at their expiry time. Contact windows must be marked verified before the simulator uses them. `CommandGate.expire_pending()` clears the delivery queue and records stale entries, so expired commands cannot execute later.
+`CommunicationModel` adds light-time and processing delay, seeded drops, contact windows, and a delivery queue. `Simulation.step()` delivers due commands and expires commands at their expiry time. Contact windows must be marked verified before the simulator uses them. An unverified window cannot hide an overlapping verified window. `CommandGate.expire_pending()` clears the delivery queue and records stale entries, so expired commands cannot execute later.
 
 `resolve_conflict()` rechecks link generation before releasing a held maneuver. A link loss clears held commands and approvals, so a human cannot release a pre-loss maneuver after reconnect without fresh approval.
 
@@ -167,7 +167,7 @@ hatch run python -m strands_orbits.demo \
 
 The report makes no network requests. It shows model estimates, TLE age, error ranges, feed rejection checks, command-gate decisions, and Greenlight outcomes. Greenlight uses fake process objects in this report. No real process is started or killed.
 
-Additional local checks cover invalid TLE orbital elements and calendar days, TLE/OMM consistency, TEME/GCRS/ITRS conversions, Basilisk energy and angular-momentum conservation, dense pass scans, geometric light time, safe-mode bypass attempts, parameter types, malformed command structures, log-only Greenlight hooks, approval substitution, direct receipt issuance, link-loss invalidation, held-conflict link-loss invalidation, delivery-queue expiry, unique tool naming, actual row-count enforcement, unknown-column refusal, masked-column handling, case-insensitive log scrubbing, malformed token handling, and fail-closed Ground Station mode configuration.
+Additional local checks cover invalid TLE orbital elements and calendar days, TLE/OMM consistency, TEME/GCRS/ITRS conversions, Basilisk energy and angular-momentum conservation, dense pass scans, geometric light time, safe-mode bypass attempts, parameter types, malformed command structures, log-only Greenlight hooks, approval substitution, direct receipt issuance, link-loss invalidation, held-conflict link-loss invalidation, delivery-queue expiry, verified contact-window precedence, unique tool naming, actual row-count enforcement, unknown-column refusal, masked-column handling, case-insensitive log scrubbing, malformed token handling, and fail-closed Ground Station mode configuration.
 
 Run the browser checks for report navigation, policy outcomes, keyboard access, and narrow screens:
 

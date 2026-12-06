@@ -110,8 +110,8 @@ class CommunicationModel:
         if not windows:
             return True, False
         for window in windows:
-            if window.contains(when):
-                return (window.verified, window.verified)
+            if window.verified and window.contains(when):
+                return True, True
         return False, False
 
     def should_drop(self, rng: random.Random) -> bool:
