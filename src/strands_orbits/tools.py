@@ -70,7 +70,7 @@ def _passes(result: PassSearchResult) -> dict[str, object]:
 def _satellite_tool_name(name: str) -> str:
     safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "satellite"
     base = f"orbits_sat_{safe}"
-    if len(base) <= 64:
+    if safe == name and len(base) <= 64:
         return base
     digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
     return f"{base[:55]}_{digest}"

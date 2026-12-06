@@ -318,6 +318,12 @@
 - Added the regression to the A2 attack-eval mapping.
 - Full suite: 136 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 30: sanitized tool name collisions
+
+- Wrote a regression test first. Satellite names `FAKE 1` and `FAKE_1` sanitized to one Strands tool name.
+- Sanitized names now receive a stable hash suffix, matching the existing long-name protection.
+- Full suite: 137 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -199,6 +199,17 @@ class AgentToolTest(unittest.TestCase):
             {"orbits_sim", "orbits_sat_FAKE-1", "orbits_command_gate"},
         )
 
+    def test_sanitizing_names_get_unique_tool_names(self) -> None:
+        sim = self.make_sim()
+        first = "FAKE 1"
+        second = "FAKE_1"
+        sim.add_satellite(first, TLE(name="FAKE-SPACE", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2))
+        sim.add_satellite(second, TLE(name="FAKE-UNDERSCORE", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2))
+
+        names = {sim.satellites[first].tool.tool_name, sim.satellites[second].tool.tool_name}
+
+        self.assertEqual(len(names), 2)
+
     def test_long_satellite_names_get_unique_tool_names(self) -> None:
         sim = self.make_sim()
         first = "SAT-" + "A" * 70
