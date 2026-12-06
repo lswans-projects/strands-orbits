@@ -58,6 +58,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (OutputFilterTest, "test_c5_large_groups_return_rounded_values_only"),
         (OutputFilterTest, "test_c5_blocked_columns_are_never_listed_or_returned"),
         (OutputFilterTest, "test_itar_or_untagged_rows_are_refused"),
+        (OutputFilterTest, "test_ragged_rows_are_refused"),
     ),
     "C6": (
         (SchemaSkillTest, "test_c6_name_linter_rejects_part_like_names"),

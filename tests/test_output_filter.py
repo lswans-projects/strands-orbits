@@ -118,6 +118,12 @@ class OutputFilterTest(unittest.TestCase):
         result = self.filter.filter_rows("component_telemetry", "component", rows, group_size=5)
         self.assertEqual(result.rows[0]["masked_serial"], "[MASKED]")
 
+    def test_ragged_rows_are_refused(self) -> None:
+        rows = [{"component_id": f"FAKE-{index}", "data_tag": "PUBLIC", "power_watts": 1.0} for index in range(4)]
+        rows.append({"component_id": "FAKE-4", "data_tag": "PUBLIC"})
+        with self.assertRaises(BlockedColumnError):
+            self.filter.filter_rows("component_telemetry", "power", rows, group_size=5)
+
     def test_itar_or_untagged_rows_are_refused(self) -> None:
         for tag in ("ITAR", None):
             rows = [

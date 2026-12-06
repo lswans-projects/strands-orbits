@@ -331,6 +331,13 @@
 - Added the regression to the C6 attack-eval mapping.
 - Full suite: 138 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 32: ragged tool row refusal
+
+- Wrote a regression test first. Rows missing a visible column leaked `KeyError` during output construction.
+- `ToolOutputFilter.filter_rows()` now refuses ragged rows with `BlockedColumnError`.
+- Added the regression to the C5 attack-eval mapping.
+- Full suite: 139 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

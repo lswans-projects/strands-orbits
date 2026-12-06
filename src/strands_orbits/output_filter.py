@@ -237,6 +237,10 @@ class ToolOutputFilter:
             self.denied_count += 1
             self._record(event, "denied", category=safe_category, row_count=0, reason="group_size_mismatch")
             raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
+        if any(not isinstance(row, Mapping) for row in materialized):
+            self.denied_count += 1
+            self._record(event, "denied", category=safe_category, reason="invalid_row")
+            raise BlockedColumnError("requested data is not available")
         for row in materialized:
             if DataTag.parse(row.get("data_tag")) is DataTag.ITAR:
                 self.denied_count += 1
@@ -245,6 +249,10 @@ class ToolOutputFilter:
         visible = self._visible_columns[table]
         present = {name for row in materialized for name in row if name in visible and name not in self._blocked_names}
         columns = tuple(name for name in visible if name in present)
+        if any(name not in row for row in materialized for name in columns):
+            self.denied_count += 1
+            self._record(event, "denied", category=safe_category, reason="row_shape_mismatch")
+            raise BlockedColumnError("requested data is not available")
         output_rows = tuple(
             {name: self._output_value(table, name, row[name]) for name in columns} for row in materialized
         )
