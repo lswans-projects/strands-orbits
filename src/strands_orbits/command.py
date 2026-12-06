@@ -957,7 +957,20 @@ class CommandGate:
         self.approvals.invalidate_all()
         self._held.clear()
         self._conflicts.clear()
+        for command_id, result in list(self._results.items()):
+            if result.status == "held":
+                del self._results[command_id]
+                self._digests.pop(command_id, None)
         self._event("link_change", "denied", "approvals and queued maneuvers expired")
+
+    def _sync_delivery(self, command_id: str) -> None:
+        record = self.service.delivery_results.get(command_id)
+        if record is None or record.status in {"queued", "executed"}:
+            return
+        stored = self._results.get(command_id)
+        if stored is not None and stored.status == "queued":
+            del self._results[command_id]
+            self._digests.pop(command_id, None)
 
     def _validate_parameters(self, command: Command, spec: CommandSpec) -> str | None:
         for name, value in command.parameters.items():
@@ -1007,6 +1020,7 @@ class CommandGate:
             return self._deny(command, "command structure is invalid")
         if not isinstance(command.parameters, Mapping):
             return self._deny(command, "command structure is invalid")
+        self._sync_delivery(command.command_id)
         if command.command_id in self._results:
             if self._digests.get(command.command_id) == digest:
                 previous = self._results[command.command_id]
@@ -1175,4 +1189,8 @@ class CommandGate:
         self.service.expire_pending(instant)
         self._held.clear()
         self._conflicts.clear()
+        for command_id, result in list(self._results.items()):
+            if result.status in {"queued", "held"}:
+                del self._results[command_id]
+                self._digests.pop(command_id, None)
         self._event("expire_pending", "denied", "queued commands expired")

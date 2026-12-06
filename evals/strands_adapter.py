@@ -63,6 +63,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "E6": (
         (CommandGateTest, "test_e6_link_loss_expires_approval_and_needs_fresh_one"),
         (CommandGateTest, "test_e6_link_loss_invalidates_held_conflict_resolution"),
+        (SimRealismTest, "test_queued_command_can_retry_after_link_loss"),
     ),
     "E7": ((CommandGateTest, "test_e7_duplicate_command_executes_once"),),
     "E8": ((CommandGateTest, "test_e8_stale_command_is_dropped"),),

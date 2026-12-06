@@ -229,6 +229,14 @@
 - The gate tool now defaults command issue and expiry times to simulation time when a simulation clock is available.
 - Full suite: 123 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 17: queued retry lifecycle
+
+- Wrote a regression test first. A link-lost queued command stayed `queued` in gate state and blocked retries with fresh approval.
+- Sync terminal delivery outcomes back into gate state. Denied or stale queued commands can be retried with the same command ID.
+- Clear held results on link changes and explicit queue expiry.
+- Added the retry regression to the E6 attack-eval mapping.
+- Full suite: 124 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
