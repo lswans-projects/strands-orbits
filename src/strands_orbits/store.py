@@ -36,6 +36,8 @@ class ValidatedFeedStore:
         self.max_bytes = max_bytes
 
     def write(self, result: FetchResult, *, fetched_at: datetime | None = None) -> Path:
+        if not isinstance(result.source_host, str) or not _HOST_PATTERN.fullmatch(result.source_host):
+            raise ValueError("feed store source host is invalid")
         if fetched_at is not None and (
             not isinstance(fetched_at, datetime) or fetched_at.tzinfo is None or fetched_at.utcoffset() is None
         ):
