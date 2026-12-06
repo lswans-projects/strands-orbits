@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import math
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
+from unittest.mock import patch
 
 from skyfield.api import wgs84
 
@@ -21,6 +22,7 @@ from strands_orbits import (
     Simulation,
 )
 from strands_orbits.geometry import elevation_deg, state_in_frame, timescale
+from strands_orbits.passes import find_passes
 from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
 
 _EARTH_MU_KM3_S2 = 398600.4418
@@ -106,6 +108,37 @@ class SimulatorAccuracyTest(unittest.TestCase):
         self.assertEqual(len(crossings), 2)
         self.assertLess(abs((found.start - crossings[0][0]).total_seconds()), 2.0)
         self.assertLess(abs((found.end - crossings[1][1]).total_seconds()), 2.0)
+
+    def test_midpoint_only_pass_is_closed(self) -> None:
+        class DummyBackend:
+            model = "Dummy"
+
+            def propagate(self, tle: TLE, when: datetime) -> None:
+                return None
+
+        start = FAKE_EPOCH
+        station = GroundStation("FAKE-GROUND", latitude_deg=0.0, longitude_deg=0.0)
+
+        def elevation(_state: object, _station: object, when: datetime) -> float:
+            offset = abs((when - start).total_seconds() - 10.0)
+            return max(0.0, 20.0 - 10.0 * offset)
+
+        with patch("strands_orbits.passes.elevation_deg", new=elevation):
+            result = find_passes(
+                DummyBackend(),  # type: ignore[arg-type]
+                _fake_tle(),
+                satellite="FAKE-1",
+                station=station,
+                start=start,
+                end=start + timedelta(seconds=100),
+                step_seconds=100,
+                elevation_mask_deg=10,
+            )
+
+        self.assertEqual(len(result.passes), 1)
+        found = result.passes[0]
+        self.assertLess(abs((found.start - (start + timedelta(seconds=9))).total_seconds()), 0.5)
+        self.assertLess(abs((found.end - (start + timedelta(seconds=11))).total_seconds()), 0.5)
 
     def test_geometric_light_time_matches_skyfield_range(self) -> None:
         station = GroundStation("FAKE-GS", latitude_deg=0.0, longitude_deg=0.0)

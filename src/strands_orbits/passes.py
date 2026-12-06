@@ -111,6 +111,28 @@ def find_passes(
                 elevation_mask_deg,
             )
             open_peak = max(midpoint_elevation, right_elevation)
+            if middle_above and not right_above:
+                close_time = _bisect_crossing(
+                    backend,
+                    tle,
+                    station,
+                    right_time,
+                    midpoint,
+                    elevation_mask_deg,
+                )
+                passes.append(
+                    PassWindow(
+                        satellite=satellite,
+                        ground_station=station.name,
+                        start=open_start,
+                        end=close_time,
+                        max_elevation_deg=open_peak,
+                        model=backend.model,
+                        step_seconds=effective_step,
+                    )
+                )
+                open_start = None
+                open_peak = -90.0
         if open_start is not None and right_above and index == len(times) - 2:
             passes.append(
                 PassWindow(

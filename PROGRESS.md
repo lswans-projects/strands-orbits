@@ -210,6 +210,12 @@
 - Contact lookup now considers only verified windows. Unverified windows cannot hide a verified contact.
 - Full suite: 120 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 14: midpoint-only pass closure
+
+- Wrote a synthetic elevation test first. A pass above the mask only at a midpoint sample opened but never closed.
+- The pass search now finds the second crossing and returns the complete short pass.
+- Full suite: 121 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
