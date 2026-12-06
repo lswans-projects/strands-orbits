@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 98 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
+Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 100 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
 
 ## Install
 
@@ -174,6 +174,17 @@ npm run test:ui
 ```
 
 These checks open local files only. They do not test a deployed service or prove simulator accuracy against independent truth.
+
+## Native CloudFormation templates
+
+`templates/aurora-serverless.yaml` defines a private, encrypted Aurora PostgreSQL Serverless v2 cluster with a managed Secrets Manager password, TLS enforcement, and a 24-hour auto-pause. `templates/ground-station-contact.yaml` defines a downlink-only Ground Station mission profile with a private dataflow endpoint. Both are linted locally with cfn-lint. They are not deployed by the agent.
+
+```bash
+hatch run test tests/test_templates.py
+cfn-lint templates/aurora-serverless.yaml templates/ground-station-contact.yaml
+```
+
+See [templates/README.md](templates/README.md) for parameters and limits. The Ground Station template does not demodulate, decode, record, uplink, or command a satellite.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 
 The AWS notes above are point-in-time guidance, not legal or compliance advice. See the [AWS FedRAMP guide](https://docs.aws.amazon.com/fedramp/latest/userguide/introduction.html) and verify current AWS guidance before building on this pattern.

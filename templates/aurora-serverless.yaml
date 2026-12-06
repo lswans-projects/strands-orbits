@@ -1,0 +1,169 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Strands Orbits demo Aurora PostgreSQL Serverless v2 template.
+  Simulation-only reference pattern. Review before any deployment.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC for the private database subnets.
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets in at least two Availability Zones.
+  ClientSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group allowed to connect to PostgreSQL.
+  DatabaseName:
+    Type: String
+    Default: orbitdemo
+    AllowedPattern: "^[a-z][a-z0-9_]{0,62}$"
+    Description: Name of the demo database.
+  MasterUsername:
+    Type: String
+    Default: orbits_dba
+    AllowedPattern: "^[a-z][a-z0-9_]{0,62}$"
+    Description: DBA user name. The password is managed in Secrets Manager.
+  EngineVersion:
+    Type: String
+    Default: "16.4"
+    Description: Supported Aurora PostgreSQL version for this deployment.
+  ParameterGroupFamily:
+    Type: String
+    Default: aurora-postgresql16
+    Description: Parameter group family matching EngineVersion.
+
+Resources:
+  DatabaseKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: Strands Orbits demo database encryption key.
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountPermissions
+            Effect: Allow
+            Principal:
+              AWS:
+                Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets for the Strands Orbits demo database.
+      SubnetIds:
+        Ref: PrivateSubnetIds
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow PostgreSQL only from the client security group.
+      VpcId:
+        Ref: VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId:
+            Ref: ClientSecurityGroupId
+      SecurityGroupEgress: []
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+
+  DatabaseParameterGroup:
+    Type: AWS::RDS::DBClusterParameterGroup
+    Properties:
+      Family:
+        Ref: ParameterGroupFamily
+      Description: Require TLS for Strands Orbits demo database connections.
+      Parameters:
+        rds.force_ssl: "1"
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+
+  DatabaseCluster:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      Engine: aurora-postgresql
+      EngineVersion:
+        Ref: EngineVersion
+      DatabaseName:
+        Ref: DatabaseName
+      MasterUsername:
+        Ref: MasterUsername
+      ManageMasterUserPassword: true
+      DBClusterParameterGroupName:
+        Ref: DatabaseParameterGroup
+      ServerlessV2ScalingConfiguration:
+        MinCapacity: 0
+        MaxCapacity: 1
+        SecondsUntilAutoPause: 86400
+      StorageEncrypted: true
+      KmsKeyId:
+        Ref: DatabaseKey
+      DBSubnetGroupName:
+        Ref: DatabaseSubnetGroup
+      VpcSecurityGroupIds:
+        - Ref: DatabaseSecurityGroup
+      BackupRetentionPeriod: 1
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      EnableIAMDatabaseAuthentication: true
+      EnableCloudwatchLogsExports:
+        - postgresql
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+  DatabaseInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: aurora-postgresql
+      DBInstanceClass: db.serverless
+      DBClusterIdentifier:
+        Ref: DatabaseCluster
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+Outputs:
+  ClusterEndpoint:
+    Description: Private database endpoint.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - Endpoint.Address
+  ClusterPort:
+    Description: PostgreSQL port.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - Endpoint.Port
+  MasterSecretArn:
+    Description: Secrets Manager ARN for the managed DBA password.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - MasterUserSecret.SecretArn
+  DatabaseSecurityGroupId:
+    Description: Database security group ID.
+    Value:
+      Ref: DatabaseSecurityGroup

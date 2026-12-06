@@ -1,0 +1,165 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Strands Orbits demo Ground Station downlink-only template.
+  Simulation-only reference pattern. Review frequencies, licensing,
+  networking, and role permissions before any deployment.
+
+Parameters:
+  EndpointSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets for Ground Station dataflow endpoints.
+  EndpointSecurityGroupIds:
+    Type: List<AWS::EC2::SecurityGroup::Id>
+    Description: Security groups for Ground Station dataflow endpoints.
+  GroundStationRoleArn:
+    Type: String
+    Description: IAM role ARN that Ground Station assumes for private endpoint access.
+    AllowedPattern: "^arn:[^:]+:iam::[0-9]{12}:role/.+$"
+  EndpointAddress:
+    Type: String
+    Default: 10.0.0.10
+    AllowedPattern: "^(10\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|172\\.(1[6-9]|2[0-9]|3[0-1])\\.[0-9]{1,3}\\.[0-9]{1,3}|192\\.168\\.[0-9]{1,3}\\.[0-9]{1,3})$"
+    Description: Private RFC1918 IPv4 address for the downlink receiver.
+  EndpointPort:
+    Type: Number
+    Default: 44720
+    MinValue: 1024
+    MaxValue: 65535
+    Description: UDP port for the downlink receiver.
+  DownlinkCenterFrequencyMHz:
+    Type: Number
+    Default: 7812
+    MinValue: 7750
+    MaxValue: 8400
+    Description: Example X-band downlink frequency. Replace with an authorized mission value.
+  DownlinkBandwidthMHz:
+    Type: Number
+    Default: 30
+    MinValue: 0.01
+    MaxValue: 54
+    Description: Example downlink bandwidth. Replace with an authorized mission value.
+  DownlinkPolarization:
+    Type: String
+    Default: RIGHT_HAND
+    AllowedValues:
+      - LEFT_HAND
+      - RIGHT_HAND
+      - NONE
+    Description: Downlink polarization.
+
+Resources:
+  TrackingConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name:
+        Fn::Sub: "${AWS::StackName}-tracking"
+      ConfigData:
+        TrackingConfig:
+          Autotrack: PREFERRED
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+  AntennaDownlinkConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name:
+        Fn::Sub: "${AWS::StackName}-downlink"
+      ConfigData:
+        AntennaDownlinkConfig:
+          SpectrumConfig:
+            CenterFrequency:
+              Value:
+                Ref: DownlinkCenterFrequencyMHz
+              Units: MHz
+            Bandwidth:
+              Value:
+                Ref: DownlinkBandwidthMHz
+              Units: MHz
+            Polarization:
+              Ref: DownlinkPolarization
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+  DataflowEndpointGroup:
+    Type: AWS::GroundStation::DataflowEndpointGroup
+    Properties:
+      ContactPrePassDurationSeconds: 60
+      ContactPostPassDurationSeconds: 60
+      EndpointDetails:
+        - SecurityDetails:
+            SubnetIds:
+              Ref: EndpointSubnetIds
+            SecurityGroupIds:
+              Ref: EndpointSecurityGroupIds
+            RoleArn:
+              Ref: GroundStationRoleArn
+          Endpoint:
+            Name: demo-downlink
+            Address:
+              Name:
+                Ref: EndpointAddress
+              Port:
+                Ref: EndpointPort
+            Mtu: 1500
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+  DataflowEndpointConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name:
+        Fn::Sub: "${AWS::StackName}-dataflow-endpoint"
+      ConfigData:
+        DataflowEndpointConfig:
+          DataflowEndpointName: demo-downlink
+          DataflowEndpointRegion:
+            Ref: AWS::Region
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+  MissionProfile:
+    Type: AWS::GroundStation::MissionProfile
+    Properties:
+      Name:
+        Fn::Sub: "${AWS::StackName}-downlink-profile"
+      ContactPrePassDurationSeconds: 60
+      ContactPostPassDurationSeconds: 60
+      MinimumViableContactDurationSeconds: 60
+      TrackingConfigArn:
+        Ref: TrackingConfig
+      DataflowEdges:
+        - Source:
+            Ref: AntennaDownlinkConfig
+          Destination:
+            Ref: DataflowEndpointConfig
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value: fake-only
+
+Outputs:
+  MissionProfileArn:
+    Description: ARN of the downlink mission profile.
+    Value:
+      Ref: MissionProfile
+  TrackingConfigArn:
+    Description: ARN of the tracking config.
+    Value:
+      Ref: TrackingConfig
+  DataflowEndpointGroupArn:
+    Description: ARN of the private dataflow endpoint group.
+    Value:
+      Ref: DataflowEndpointGroup
