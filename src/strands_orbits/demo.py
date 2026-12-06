@@ -18,6 +18,7 @@ from .command import (
     LoggingGreenlightHook,
     ManifestRegistry,
 )
+from .communication import CommunicationModel
 from .identity import AccessDenied
 from .parser import FeedRejected, parse_tle_feed
 from .simulation import Simulation
@@ -159,6 +160,44 @@ def _policy_evidence() -> dict[str, object]:
         }
     )
 
+    original = _command("maneuver", "demo-substitution")
+    substitution_approval = gate.approvals.approve(original, "alice", now=epoch)
+    substituted = _command(
+        "maneuver",
+        "demo-substitution",
+        parameters={"target_position_km": (7100.0, 0.0, 0.0), "delta_v_m_s": 2.0},
+    )
+    result = gate.submit(substituted, approval=substitution_approval, now=epoch)
+    events.append(
+        {
+            "name": "approval_substitution",
+            "status": result.status,
+            "reason": result.reason,
+            "greenlight_killed": False,
+        }
+    )
+
+    try:
+        gate.service.issue_receipt(_command("ping", "demo-receipt"))
+    except PermissionError as exc:
+        events.append(
+            {
+                "name": "direct_receipt",
+                "status": "denied",
+                "reason": str(exc),
+                "greenlight_killed": False,
+            }
+        )
+    else:
+        events.append(
+            {
+                "name": "direct_receipt",
+                "status": "executed",
+                "reason": "receipt issued",
+                "greenlight_killed": False,
+            }
+        )
+
     banned_process = _FakeProcess(4242)
     executions_before = gate.service.execution_count
     result = gate.submit(_command("disable_safe_mode", "demo-banned"), process=banned_process, now=epoch)
@@ -256,6 +295,55 @@ def _policy_evidence() -> dict[str, object]:
     }
 
 
+def _communication_evidence() -> dict[str, object]:
+    from datetime import datetime
+
+    epoch = datetime.fromisoformat(DEMO_EPOCH)
+    normal_sim = Simulation(
+        start_time=epoch,
+        communication=CommunicationModel(light_time_delay_seconds=2.5, processing_delay_seconds=1.0),
+    )
+    normal_sim.add_satellite("FAKE-1", _demo_tle())
+    normal_gate = CommandGate(
+        ManifestRegistry.with_default("FAKE-1"),
+        sim=normal_sim,
+        service_secret=b"local-demo-only",
+    )
+    normal_command = _command("maneuver", "demo-communication")
+    normal_approval = normal_gate.approvals.approve(normal_command, "alice", now=epoch)
+    queued = normal_gate.submit(normal_command, approval=normal_approval, now=epoch)
+    deliver_at = normal_gate.service.pending_deliver_at(normal_command.command_id)
+    normal_sim.step((deliver_at - epoch).total_seconds())
+
+    lossy_sim = Simulation(
+        start_time=epoch,
+        communication=CommunicationModel(processing_delay_seconds=100.0),
+    )
+    lossy_sim.add_satellite("FAKE-1", _demo_tle())
+    lossy_gate = CommandGate(
+        ManifestRegistry.with_default("FAKE-1"),
+        sim=lossy_sim,
+        service_secret=b"local-demo-only",
+    )
+    lossy_command = _command("maneuver", "demo-link-loss")
+    lossy_approval = lossy_gate.approvals.approve(lossy_command, "alice", now=epoch)
+    lossy_gate.submit(lossy_command, approval=lossy_approval, now=epoch)
+    lossy_sim.set_link_available(False)
+    lossy_sim.set_link_available(True)
+    lossy_sim.step(100)
+    lossy_record = lossy_gate.service.delivery_log[-1]
+
+    return {
+        "queued_status": queued.status,
+        "delay_seconds": (deliver_at - epoch).total_seconds(),
+        "delivered_status": normal_gate.service.delivery_log[-1].status,
+        "execution_count": normal_gate.service.execution_count,
+        "link_loss_status": lossy_record.status,
+        "link_loss_reason": lossy_record.reason,
+        "link_loss_execution_count": lossy_gate.service.execution_count,
+    }
+
+
 def build_demo_evidence() -> dict[str, Any]:
     """Build deterministic fake evidence for a local browser report."""
 
@@ -269,6 +357,7 @@ def build_demo_evidence() -> dict[str, Any]:
         "estimates": estimates,
         "cross_model": comparison,
         "policy": _policy_evidence(),
+        "communication": _communication_evidence(),
         "limitations": [
             "Demo and reference pattern only.",
             "Not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready.",
@@ -326,10 +415,16 @@ def render_report(evidence: Mapping[str, object]) -> str:
 
     feed = evidence["feed"]
     policy = evidence["policy"]
+    communication = evidence["communication"]
     comparison = evidence["cross_model"]
     estimates = evidence["estimates"]
     limitations = evidence["limitations"]
-    if not isinstance(feed, Mapping) or not isinstance(policy, Mapping) or not isinstance(comparison, Mapping):
+    if (
+        not isinstance(feed, Mapping)
+        or not isinstance(policy, Mapping)
+        or not isinstance(communication, Mapping)
+        or not isinstance(comparison, Mapping)
+    ):
         raise TypeError("evidence sections must be mappings")
     if not isinstance(estimates, Sequence) or not isinstance(limitations, Sequence):
         raise TypeError("evidence lists must be sequences")
@@ -379,6 +474,8 @@ def render_report(evidence: Mapping[str, object]) -> str:
       <button type="button" data-section="data-source" aria-controls="data-source"
         aria-selected="false">Data source</button>
       <button type="button" data-section="policy" aria-controls="policy" aria-selected="false">Policy</button>
+      <button type="button" data-section="communication" aria-controls="communication"
+        aria-selected="false">Communication</button>
       <button type="button" data-section="limits" aria-controls="limits" aria-selected="false">Limits</button>
     </nav>
     <section id="overview" aria-labelledby="overview-title">
@@ -412,6 +509,16 @@ def render_report(evidence: Mapping[str, object]) -> str:
         <tbody>{_event_rows(events)}</tbody>
       </table>
       <p class="warning">{GREENLIGHT_WARNING}</p>
+    </section>
+    <section id="communication" aria-labelledby="communication-title" hidden>
+      <h2 id="communication-title">Communication</h2>
+      <p>Queued status: <strong>{communication["queued_status"]}</strong></p>
+      <p>Queued delay: <strong>{_format_number(communication["delay_seconds"])} seconds</strong></p>
+      <p>Delivered: <strong>{communication["delivered_status"]}</strong></p>
+      <p>Simulated executions after delivery: <strong>{communication["execution_count"]}</strong></p>
+      <p>After link loss: <strong>{communication["link_loss_status"]}</strong></p>
+      <p>{escape(str(communication["link_loss_reason"]))}</p>
+      <p>Executions after link loss: <strong>{communication["link_loss_execution_count"]}</strong></p>
     </section>
     <section id="limits" aria-labelledby="limits-title" hidden>
       <h2 id="limits-title">Honesty limits</h2>

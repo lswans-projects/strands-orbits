@@ -50,6 +50,41 @@ class PolicyHookTest(unittest.TestCase):
             expires_at=FAKE_EPOCH + timedelta(minutes=10),
         )
 
+    def test_receipt_cannot_cross_link_generation(self) -> None:
+        gate, sim = self.make_gate()
+        command = self.command("ping", "captured-receipt", {})
+        receipt = gate.service.issue_receipt(command, gate_token=gate._gate_token)
+        sim.set_link_available(False)
+        sim.set_link_available(True)
+        with self.assertRaises(PermissionError):
+            gate.service.execute(receipt, command, now=FAKE_EPOCH)
+        self.assertEqual(gate.service.execution_count, 0)
+
+    def test_direct_service_receipt_issuance_is_denied(self) -> None:
+        gate, _sim = self.make_gate()
+        command = self.command("ping", "direct-receipt", {})
+        with self.assertRaises(PermissionError):
+            gate.service.issue_receipt(command)
+        self.assertEqual(gate.service.execution_count, 0)
+
+    def test_approval_is_bound_to_command_content(self) -> None:
+        gate, _sim = self.make_gate()
+        approved = self.command(
+            "maneuver",
+            "shared-id",
+            {"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": 1.0},
+        )
+        approval = gate.approvals.approve(approved, "alice", now=FAKE_EPOCH)
+        substituted = self.command(
+            "maneuver",
+            "shared-id",
+            {"target_position_km": (7100.0, 0.0, 0.0), "delta_v_m_s": 2.0},
+        )
+        result = gate.submit(substituted, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertIn("approval", result.reason.lower())
+        self.assertEqual(gate.service.execution_count, 0)
+
     def test_irreversible_flag_must_be_boolean(self) -> None:
         gate, _sim = self.make_gate()
         command = self.command(

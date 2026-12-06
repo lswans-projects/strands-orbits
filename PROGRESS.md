@@ -122,6 +122,16 @@
 - Extended the evidence report and Playwright checks with TLE range and safe-mode bypass cases.
 - Full suite: 90 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 4 passed.
 
+### Cycle 3: approval and link-generation binding
+
+- Wrote an approval substitution test first. A same-ID command with different content executed before the fix.
+- Bound human approvals to the full command digest. Substituted commands are now denied.
+- Wrote direct receipt and link-generation tests first. Direct receipt issuance and cross-link replay reached execution before the fix.
+- Required a gate-only token for receipt issuance, bound receipts to link generation, and added replay protection.
+- Queued commands now expire their approval path after a link generation change. Delivery is denied with `fresh approval required`.
+- Added communication evidence and a fifth Playwright check for queued delivery and link-loss invalidation.
+- Full suite: 94 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 5 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

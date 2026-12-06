@@ -95,12 +95,28 @@ test("policy flow shows denials, approvals, and Greenlight outcomes", async ({ p
   await expect(section.getByRole("row", { name: /^banned_command/ })).toContainText("yes");
   await expect(section.getByRole("row", { name: /^direct_service/ })).toContainText("denied");
   await expect(section.getByRole("row", { name: /^approved_maneuver/ })).toContainText("executed");
+  await expect(section.getByRole("row", { name: /^approval_substitution/ })).toContainText("denied");
+  await expect(section.getByRole("row", { name: /^direct_receipt/ })).toContainText("gate-only");
   await expect(section.getByRole("row", { name: /^live_command/ })).toContainText("no real-satellite command path");
   await expect(section.getByRole("row", { name: /^safe_mode_exit/ })).toContainText("denied");
   await expect(section.getByRole("row", { name: /^safe_mode_exit/ })).toContainText("yes");
   await expect(section.getByRole("row", { name: /^set_mode_alias/ })).toContainText("denied");
   await expect(section.getByRole("row", { name: /^log_mode_banned/ })).toContainText("no");
   await expect(section).toContainText("AGENT ACTION TERMINATED");
+  expect(observed.errors).toEqual([]);
+});
+
+test("communication flow shows delay and link-loss invalidation", async ({ page }) => {
+  const observed = watchPageErrors(page);
+  await page.goto(reportUrl);
+  await page.getByRole("button", { name: "Communication" }).click();
+
+  const section = page.locator("#communication");
+  await expect(section).toBeVisible();
+  await expect(section).toContainText("Queued delay: 3.50 seconds");
+  await expect(section).toContainText("Delivered: executed");
+  await expect(section).toContainText("After link loss: denied");
+  await expect(section).toContainText("fresh approval required");
   expect(observed.errors).toEqual([]);
 });
 

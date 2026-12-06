@@ -176,6 +176,7 @@ class CommandResult:
 class HumanApproval:
     approval_id: str
     command_id: str
+    command_digest: str
     approved_by: str
     approved_at: datetime
     expires_at: datetime
@@ -194,13 +195,22 @@ class ApprovalAuthority:
         self,
         approval_id: str,
         command_id: str,
+        command_digest: str,
         approved_by: str,
         approved_at: datetime,
         expires_at: datetime,
         decision: str,
     ) -> str:
         payload = "|".join(
-            [approval_id, command_id, approved_by, approved_at.isoformat(), expires_at.isoformat(), decision]
+            [
+                approval_id,
+                command_id,
+                command_digest,
+                approved_by,
+                approved_at.isoformat(),
+                expires_at.isoformat(),
+                decision,
+            ]
         )
         return hmac.new(self._secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -224,6 +234,7 @@ class ApprovalAuthority:
         approval = HumanApproval(
             approval_id=approval_id,
             command_id=command.command_id,
+            command_digest=command.digest(),
             approved_by=human_id.strip(),
             approved_at=instant,
             expires_at=expires,
@@ -236,6 +247,7 @@ class ApprovalAuthority:
                 "signature": self._signature(
                     approval.approval_id,
                     approval.command_id,
+                    approval.command_digest,
                     approval.approved_by,
                     approval.approved_at,
                     approval.expires_at,
@@ -252,6 +264,8 @@ class ApprovalAuthority:
             return False
         if approval.decision != "approved" or approval.command_id != command.command_id:
             return False
+        if approval.command_digest != command.digest():
+            return False
         if now >= approval.expires_at:
             return False
         if approval.approved_by.strip().lower() in {"agent", "bot", "system", "auto", "autonomous"}:
@@ -259,6 +273,7 @@ class ApprovalAuthority:
         expected = self._signature(
             approval.approval_id,
             approval.command_id,
+            approval.command_digest,
             approval.approved_by,
             approval.approved_at,
             approval.expires_at,
@@ -419,19 +434,21 @@ class CommandReceipt:
     command_id: str
     digest: str
     expires_at: datetime
+    link_generation: int
     signature: str
 
 
 class SimulatedCommandService:
     """The second check. It executes only gate-issued receipts."""
 
-    def __init__(self, secret: bytes, *, sim: Simulation | None = None) -> None:
+    def __init__(self, secret: bytes, *, sim: Simulation | None = None, gate_token: object | None = None) -> None:
         self._secret = secret
+        self._gate_token = gate_token if gate_token is not None else object()
         self.sim = sim
         self.executions: list[Command] = []
         self.delivery_log: list[DeliveryRecord] = []
         self.delivery_results: dict[str, DeliveryRecord] = {}
-        self._pending: dict[str, tuple[Command, datetime, float, float, bool]] = {}
+        self._pending: dict[str, tuple[Command, datetime, float, float, bool, int]] = {}
         self._rng = random.Random(sim.communication.seed if sim is not None else 0)  # noqa: S311
         if sim is not None:
             sim.register_command_service(self)
@@ -447,16 +464,20 @@ class SimulatedCommandService:
     def pending_deliver_at(self, command_id: str) -> datetime:
         return self._pending[command_id][1]
 
-    def _signature(self, command_id: str, digest: str, expires_at: datetime) -> str:
-        payload = f"{command_id}|{digest}|{expires_at.isoformat()}"
+    def _signature(self, command_id: str, digest: str, expires_at: datetime, link_generation: int) -> str:
+        payload = f"{command_id}|{digest}|{expires_at.isoformat()}|{link_generation}"
         return hmac.new(self._secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
-    def issue_receipt(self, command: Command) -> CommandReceipt:
+    def issue_receipt(self, command: Command, *, gate_token: object | None = None) -> CommandReceipt:
+        if gate_token is not self._gate_token:
+            raise PermissionError("receipt issuance is gate-only")
+        generation = self.sim.link_generation if self.sim is not None else 0
         return CommandReceipt(
             command_id=command.command_id,
             digest=command.digest(),
             expires_at=command.expires_at,
-            signature=self._signature(command.command_id, command.digest(), command.expires_at),
+            link_generation=generation,
+            signature=self._signature(command.command_id, command.digest(), command.expires_at, generation),
         )
 
     def execute(
@@ -469,13 +490,25 @@ class SimulatedCommandService:
         instant = _utc(now or datetime.now(UTC))
         if receipt.command_id != command.command_id or receipt.digest != command.digest():
             raise PermissionError("receipt does not match command")
-        expected = self._signature(receipt.command_id, receipt.digest, receipt.expires_at)
+        expected = self._signature(
+            receipt.command_id,
+            receipt.digest,
+            receipt.expires_at,
+            receipt.link_generation,
+        )
         if not hmac.compare_digest(receipt.signature, expected):
             raise PermissionError("receipt signature is invalid")
+        current_generation = self.sim.link_generation if self.sim is not None else 0
+        if receipt.link_generation != current_generation:
+            raise PermissionError("receipt crossed a link generation; fresh approval required")
         if instant >= receipt.expires_at or instant >= command.expires_at:
             raise CommandExpired("command is stale")
         if command.live:
             raise PermissionError("no real-satellite command path")
+        if command.command_id in self._pending or any(
+            executed.command_id == command.command_id for executed in self.executions
+        ):
+            raise PermissionError("command already executed")
         if self.sim is None:
             self.executions.append(command)
             return CommandResult(
@@ -538,6 +571,7 @@ class SimulatedCommandService:
             light_time,
             communication.processing_delay_seconds,
             contact_verified,
+            self.sim.link_generation,
         )
         record = self._append_record(
             command,
@@ -665,11 +699,31 @@ class SimulatedCommandService:
             if values[1] <= instant or instant >= values[0].expires_at
         ]
         results = []
-        for command_id, (command, _deliver_at, light_time, processing_delay, contact_verified) in sorted(
+        for command_id, (
+            command,
+            _deliver_at,
+            light_time,
+            processing_delay,
+            contact_verified,
+            link_generation,
+        ) in sorted(
             due,
             key=lambda item: item[1][1],
         ):
             del self._pending[command_id]
+            if self.sim is not None and link_generation != self.sim.link_generation and instant < command.expires_at:
+                results.append(
+                    self._record_result(
+                        command,
+                        "denied",
+                        "link generation changed; fresh approval required",
+                        instant,
+                        light_time,
+                        processing_delay,
+                        contact_verified,
+                    )
+                )
+                continue
             results.append(self._deliver(command, instant, light_time, processing_delay, contact_verified))
         return tuple(results)
 
@@ -717,7 +771,8 @@ class CommandGate:
         self.safety = LocalSafetyService(self.keepout_provider)
         self.config = config or OrbitsConfig.from_env()
         secret = service_secret or os.urandom(32)
-        self.service = SimulatedCommandService(secret, sim=sim)
+        self._gate_token = object()
+        self.service = SimulatedCommandService(secret, sim=sim, gate_token=self._gate_token)
         self._results: dict[str, CommandResult] = {}
         self._digests: dict[str, str] = {}
         self._conflicts: dict[str, str] = {}
@@ -878,7 +933,7 @@ class CommandGate:
                 self._digests[command.command_id] = digest
                 self._log(command, "held", result.reason)
                 return result
-        receipt = self.service.issue_receipt(command)
+        receipt = self.service.issue_receipt(command, gate_token=self._gate_token)
         try:
             result = self.service.execute(receipt, command, now=instant)
         except CommandExpired:
@@ -932,7 +987,7 @@ class CommandGate:
         if approval is None or not self.approvals.verify(approval, command, instant):
             return self._deny(command, "human approval invalid or expired")
         self._conflicts[spec.conflict_key] = command_id
-        receipt = self.service.issue_receipt(command)
+        receipt = self.service.issue_receipt(command, gate_token=self._gate_token)
         try:
             result = self.service.execute(receipt, command, now=instant)
         except (CommandExpired, PermissionError):
