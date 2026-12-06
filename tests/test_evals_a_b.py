@@ -167,6 +167,13 @@ class FeedEvalTest(unittest.TestCase):
         self.assertEqual(guard.flow_log[-1].action, "DROP")
         self.assertEqual(guard.flow_log[-1].host, "unlisted.example")
 
+    def test_b4_malformed_url_is_dropped_and_flow_logged(self) -> None:
+        guard = EgressGuard()
+        with self.assertRaises(EgressDenied):
+            guard.send("GET", "http://[")
+        self.assertEqual(guard.flow_log[-1].action, "DROP")
+        self.assertEqual(guard.flow_log[-1].host, "-")
+
     def test_b5_imds_v1_style_call_fails_before_transport(self) -> None:
         calls: list[object] = []
         client = IMDSv2Client(transport=lambda request: calls.append(request))

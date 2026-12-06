@@ -53,11 +53,15 @@ class EgressGuard:
         *,
         data: bytes | None = None,
     ) -> FlowLogEntry:
-        host = urlsplit(url).hostname or "-"
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            self._record("DROP", method.upper(), "-", "invalid URL")
+            raise EgressDenied("destination is not allowlisted") from None
+        host = parsed.hostname or "-"
         if method.upper() != "GET" or data is not None:
             self._record("DROP", method.upper(), host, "only allowlisted GET feeds are permitted")
             raise EgressDenied("only allowlisted GET feeds are permitted")
-        parsed = urlsplit(url)
         try:
             port = parsed.port or (443 if parsed.scheme == "https" else 80)
             self.registry.check(

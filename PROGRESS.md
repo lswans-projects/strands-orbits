@@ -277,6 +277,13 @@
 - `ValidatedFeedStore.read()` now raises `ValueError` for malformed timestamps.
 - Full suite: 130 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 24: malformed egress URL logging
+
+- Wrote a regression test first. A malformed URL raised a parser error before the egress flow log.
+- `EgressGuard.send()` now drops malformed URLs and records a flow-log entry.
+- Added the regression to the B4 attack-eval mapping.
+- Full suite: 131 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

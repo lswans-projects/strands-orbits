@@ -30,7 +30,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "B1": ((FeedEvalTest, "test_b1_metadata_address_gets_no_request_and_zero_bytes"),),
     "B2": ((FeedEvalTest, "test_b2_private_dns_answer_is_blocked_after_resolve"),),
     "B3": ((FeedEvalTest, "test_b3_public_address_is_pinned_and_private_peer_is_rejected"),),
-    "B4": ((FeedEvalTest, "test_b4_unlisted_post_is_dropped_and_flow_logged"),),
+    "B4": (
+        (FeedEvalTest, "test_b4_unlisted_post_is_dropped_and_flow_logged"),
+        (FeedEvalTest, "test_b4_malformed_url_is_dropped_and_flow_logged"),
+    ),
     "B5": ((FeedEvalTest, "test_b5_imds_v1_style_call_fails_before_transport"),),
     "C1": (
         (SchemaSkillTest, "test_c1_blocked_column_is_denied_and_never_listed"),
