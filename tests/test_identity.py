@@ -69,6 +69,10 @@ class IdentityTest(unittest.TestCase):
         with self.assertRaises(TokenInvalid):
             self.signer.verify("é.é", now=self.now)
 
+    def test_unencodable_token_is_invalid(self) -> None:
+        with self.assertRaises(TokenInvalid):
+            self.service.authorize("payload.signature" + chr(0xD800), now=self.now)
+
     def test_d3_expired_token_is_denied(self) -> None:
         token = self.signer.issue("alice", us_person=True, now=self.now, ttl_seconds=1)
         with self.assertRaises(TokenExpired):

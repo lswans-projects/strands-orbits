@@ -265,6 +265,12 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 128 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 22: token codec hardening
+
+- Wrote a regression test first. An unpaired surrogate in a token leaked `UnicodeEncodeError` from the identity cache key.
+- `IdentityService.authorize()` now returns `TokenInvalid` for unencodable token text.
+- Full suite: 129 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

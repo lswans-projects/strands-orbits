@@ -199,7 +199,10 @@ class IdentityService:
         instant = _as_utc(now or datetime.now(UTC))
         if not isinstance(token, str):
             raise TokenInvalid("token is malformed")
-        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        try:
+            digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        except UnicodeEncodeError:
+            raise TokenInvalid("token is malformed") from None
         cached = self._verification_cache.get(digest)
         if cached is not None:
             claims, verified_at = cached
