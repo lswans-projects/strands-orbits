@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import unittest
+from dataclasses import replace
 from datetime import timedelta
 
-from strands_orbits import TLE, FeedRejected, Simulation, parse_omm_feed
+from strands_orbits import TLE, FeedRejected, OMMRecord, Simulation, TLEError, parse_omm_feed
 from strands_orbits.tle import add_checksum
 from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
 
@@ -82,6 +83,33 @@ class DataSourceConsistencyTest(unittest.TestCase):
             self.assertAlmostEqual(first, second, places=9)
         for first, second in zip(tle_state.velocity_km_s, omm_state.velocity_km_s, strict=True):
             self.assertAlmostEqual(first, second, places=9)
+
+
+class OMMRecordValidationTest(unittest.TestCase):
+    def test_direct_construction_rejects_invalid_fields(self) -> None:
+        record = OMMRecord.from_mapping(
+            {
+                "OBJECT_NAME": "FAKE-SAT",
+                "OBJECT_ID": "2024-001A",
+                "EPOCH": "2024-01-01T12:00:00.000000",
+                "MEAN_MOTION": 15.5,
+                "ECCENTRICITY": 0.0001,
+                "INCLINATION": 51.6,
+                "RA_OF_ASC_NODE": 10.0,
+                "ARG_OF_PERICENTER": 20.0,
+                "MEAN_ANOMALY": 30.0,
+                "NORAD_CAT_ID": 99999,
+            }
+        )
+        cases = (
+            {"eccentricity": 1.5},
+            {"classification": "X"},
+            {"mean_motion": 0.0},
+            {"norad_cat_id": 100000},
+        )
+        for changes in cases:
+            with self.subTest(changes=changes), self.assertRaises(TLEError):
+                replace(record, **changes)
 
 
 if __name__ == "__main__":

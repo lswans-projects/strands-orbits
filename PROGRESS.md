@@ -358,6 +358,12 @@
 - `OMMRecord` now rejects epochs outside 1957-2056 and naive datetimes.
 - Full suite: 142 tests and 27 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 36: direct OMM record validation
+
+- Wrote a regression test first. Direct `OMMRecord` construction accepted invalid eccentricity, classification, mean motion, and catalog ID values.
+- `OMMRecord.__post_init__()` now validates classification, numeric ranges, and integer fields.
+- Full suite: 143 tests and 31 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

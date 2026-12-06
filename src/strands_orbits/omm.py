@@ -121,6 +121,40 @@ class OMMRecord:
             raise TLEError("OMM EPOCH must be timezone-aware")
         if not 1957 <= self.epoch.year <= 2056:
             raise TLEError("OMM EPOCH year is outside the TLE range")
+        if self.classification not in {"U", "C", "S"}:
+            raise TLEError("OMM CLASSIFICATION_TYPE is not allowed")
+        for label, value in (
+            ("MEAN_MOTION", self.mean_motion),
+            ("ECCENTRICITY", self.eccentricity),
+            ("INCLINATION", self.inclination),
+            ("RA_OF_ASC_NODE", self.raan),
+            ("ARG_OF_PERICENTER", self.arg_perigee),
+            ("MEAN_ANOMALY", self.mean_anomaly),
+            ("BSTAR", self.bstar),
+            ("MEAN_MOTION_DOT", self.mean_motion_dot),
+            ("MEAN_MOTION_DDOT", self.mean_motion_ddot),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise TLEError(f"OMM {label} must be finite")
+        if isinstance(self.norad_cat_id, bool) or not isinstance(self.norad_cat_id, int):
+            raise TLEError("OMM NORAD_CAT_ID must be an integer")
+        if not 0 <= self.norad_cat_id <= 99999:
+            raise TLEError("OMM NORAD_CAT_ID is outside the TLE range")
+        if not 0.0 <= self.eccentricity < 1.0:
+            raise TLEError("OMM ECCENTRICITY must be in [0, 1)")
+        if not 0.0 < self.mean_motion < 100.0:
+            raise TLEError("OMM MEAN_MOTION is outside the TLE range")
+        if not 0.0 <= self.inclination <= 180.0:
+            raise TLEError("OMM INCLINATION is outside 0-180 degrees")
+        if not 0.0 <= self.raan < 360.0 or not 0.0 <= self.arg_perigee < 360.0 or not 0.0 <= self.mean_anomaly < 360.0:
+            raise TLEError("OMM angles must be in [0, 360) degrees")
+        for label, value, low, high in (
+            ("EPHEMERIS_TYPE", self.ephemeris_type, 0, 9),
+            ("ELEMENT_SET_NO", self.element_set_no, 0, 9999),
+            ("REV_AT_EPOCH", self.rev_at_epoch, 0, 9999),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                raise TLEError(f"OMM {label} is outside the TLE range")
 
     @property
     def name(self) -> str:
