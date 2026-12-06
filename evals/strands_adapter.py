@@ -47,6 +47,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (FeedEvalTest, "test_b5_imds_v1_style_call_fails_before_transport"),
         (FeedEvalTest, "test_b5_imds_token_invalid_utf8_is_refused"),
         (FeedEvalTest, "test_b5_imds_encoded_traversal_is_refused"),
+        (FeedEvalTest, "test_b5_imds_token_control_chars_are_refused"),
     ),
     "C1": (
         (SchemaSkillTest, "test_c1_blocked_column_is_denied_and_never_listed"),

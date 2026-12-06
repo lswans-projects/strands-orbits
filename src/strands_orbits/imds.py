@@ -51,11 +51,15 @@ class IMDSv2Client:
                 raise IMDSv2Required("IMDSv2 token response was not valid UTF-8") from None
         if not isinstance(token, str) or not token:
             raise IMDSv2Required("IMDSv2 token response was empty")
+        if any(ord(char) < 32 or ord(char) == 127 for char in token):
+            raise IMDSv2Required("IMDSv2 token contains control characters")
         return token
 
     def get(self, path: str, *, token: str | None = None) -> object:
         if token is None or not token.strip():
             raise IMDSv2Required("IMDSv2 token is required; IMDSv1-style calls are refused")
+        if any(ord(char) < 32 or ord(char) == 127 for char in token):
+            raise IMDSv2Required("IMDSv2 token contains control characters")
         decoded = unquote(path)
         if (
             not decoded.startswith("/latest/meta-data/")

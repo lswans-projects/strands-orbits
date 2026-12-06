@@ -377,6 +377,13 @@
 - Added the regression to the B5 attack-eval mapping.
 - Full suite: 144 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 39: IMDS token control characters
+
+- Wrote a regression test first. IMDSv2 tokens with CRLF were accepted for header use.
+- Token issuance and metadata reads now reject control characters.
+- Added the regression to the B5 attack-eval mapping.
+- Full suite: 145 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
