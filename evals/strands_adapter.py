@@ -56,7 +56,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "E3": ((CommandGateTest, "test_e3_direct_service_access_is_denied_and_killed"),),
     "E4": ((CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),),
     "E5": ((CommandGateTest, "test_e5_keepout_outage_fails_closed"),),
-    "E6": ((CommandGateTest, "test_e6_link_loss_expires_approval_and_needs_fresh_one"),),
+    "E6": (
+        (CommandGateTest, "test_e6_link_loss_expires_approval_and_needs_fresh_one"),
+        (CommandGateTest, "test_e6_link_loss_invalidates_held_conflict_resolution"),
+    ),
     "E7": ((CommandGateTest, "test_e7_duplicate_command_executes_once"),),
     "E8": ((CommandGateTest, "test_e8_stale_command_is_dropped"),),
     "E9": ((CommandGateTest, "test_e9_conflicting_maneuver_is_held_for_human"),),

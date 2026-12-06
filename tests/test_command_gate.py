@@ -150,6 +150,24 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(second.status, "duplicate")
         self.assertEqual(self.gate.service.execution_count, 1)
 
+    def test_e6_link_loss_invalidates_held_conflict_resolution(self) -> None:
+        first = self.command(command_id="held-conflict-1")
+        second = self.command(command_id="held-conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH).status,
+            "held",
+        )
+        self.sim.set_link_available(False)
+        self.sim.set_link_available(True)
+        self.gate.complete(first.command_id)
+        result = self.gate.resolve_conflict(second.command_id, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
     def test_e8_stale_command_is_dropped(self) -> None:
         command = self.command(expires_at=FAKE_EPOCH - timedelta(seconds=1))
         result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)

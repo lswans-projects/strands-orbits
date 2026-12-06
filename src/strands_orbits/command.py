@@ -1059,11 +1059,12 @@ class CommandGate:
         now: datetime | None = None,
         approve: bool = True,
     ) -> CommandResult:
+        instant = _utc(now or datetime.now(UTC))
+        self._sync_link()
         held = self._held.pop(command_id, None)
         if held is None:
             return CommandResult(command_id, "denied", "no held command", False)
         command, approval = held
-        instant = _utc(now or datetime.now(UTC))
         if not approve:
             result = CommandResult(command_id, "denied", "human rejected conflict")
             self._results[command_id] = result

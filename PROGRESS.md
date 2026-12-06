@@ -185,6 +185,13 @@
 - Added a gate-level structural denial for corrupted command objects. A digest or mapping failure returns `denied` without execution instead of leaking an exception.
 - Full suite: 116 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 10: held-command link generation
+
+- Wrote a regression test first. A maneuver held for conflict could execute after link loss and reconnect when `resolve_conflict()` ran before the next `submit()`.
+- `resolve_conflict()` now syncs link generation first. The link change clears held commands and approvals, so the resolution is denied.
+- Added the regression to the E6 attack-eval mapping.
+- Full suite: 117 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
