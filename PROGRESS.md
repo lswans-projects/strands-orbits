@@ -101,6 +101,18 @@
 - Added the optional `evals` extra with `strands-agents-evals`.
 - Full suite: 70 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
+### Cycle 1: local evidence report and Playwright
+
+- Ran the baseline first: 70 tests, lint, and all 37 evals passed.
+- Wrote report tests first. They failed on the missing `strands_orbits.demo` module.
+- Added a deterministic `python -m strands_orbits.demo` report with fake TLE, SGP4/Skyfield estimates, feed rejection checks, and command-gate evidence.
+- Added a self-contained local HTML report. It makes no network requests and uses fake Greenlight process objects.
+- Added four Playwright checks for overview limits, feed evidence, policy outcomes, keyboard access, and narrow screens.
+- Playwright found a test locator ambiguity between `approved_maneuver` and `unapproved_maneuver`. The locator is anchored and all browser checks pass.
+- Full suite: 73 tests passed. `hatch run lint` passed. `npx playwright test`: 4 passed.
+
 ### Next
 
-- Final review only. Deployment checks remain for Aurora, network controls, a real IdP, and external Greenlight.
+- Add independent simulator accuracy checks and data-source validation beyond same-input model agreement.
+- Extend policy tests through hooks and Greenlight without weakening tool denial.
+- Deployment checks remain for Aurora, network controls, a real IdP, and external Greenlight.

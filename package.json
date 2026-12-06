@@ -1,0 +1,12 @@
+{
+  "name": "strands-orbits-playwright",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Local browser checks for the simulation-only Strands Orbits evidence report.",
+  "scripts": {
+    "test:ui": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
