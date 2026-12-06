@@ -291,6 +291,13 @@
 - Added the regression to the B5 attack-eval mapping.
 - Full suite: 132 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 26: source path traversal rejection
+
+- Wrote a regression test first. Registered path prefixes allowed `..`, percent-encoded dot segments, and backslashes.
+- `SourceSpec.match()` now rejects dot segments, backslashes, and control characters after URL decoding.
+- Added the regression to the A4 attack-eval mapping.
+- Full suite: 133 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

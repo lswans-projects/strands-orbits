@@ -8,7 +8,7 @@ import ssl
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .parser import FeedRejected
 
@@ -32,6 +32,11 @@ class SourceSpec:
             return "port is not allowed for this source"
         if not any(path.startswith(prefix) for prefix in self.path_prefixes):
             return "path is not allowed for this source"
+        decoded_path = unquote(path)
+        if "\\" in decoded_path or any(ord(char) < 32 or ord(char) == 127 for char in decoded_path):
+            return "path contains invalid characters"
+        if any(segment in {".", ".."} for segment in decoded_path.split("/")):
+            return "path contains dot segments"
         if format.lower() not in self.formats:
             return "feed format is not allowed for this source"
         return None

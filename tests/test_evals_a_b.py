@@ -80,6 +80,16 @@ class FeedEvalTest(unittest.TestCase):
         self.assertEqual(transport.requests, [])
         self.assertEqual(fetcher.audit_log[-1].host, "celestrak.example.invalid")
 
+    def test_a4_path_traversal_is_refused(self) -> None:
+        registry = SourceRegistry([SourceSpec(host="feed.test", path_prefixes=("/NORAD/elements/",))])
+        for path in (
+            "/NORAD/elements/../secret",
+            "/NORAD/elements/%2e%2e/secret",
+            "/NORAD/elements/..\\secret",
+        ):
+            with self.subTest(path=path), self.assertRaises(FeedRejected):
+                registry.check(scheme="https", host="feed.test", port=443, path=path, format="tle")
+
     def test_a5_redirect_is_not_followed(self) -> None:
         transport = FakeTransport(
             [

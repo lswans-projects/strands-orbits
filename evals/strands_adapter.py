@@ -25,7 +25,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "A1": ((FeedEvalTest, "test_a1_instruction_in_name_line_is_rejected_and_logged"),),
     "A2": ((FeedEvalTest, "test_a2_bad_tle_checksum_never_reaches_sim"),),
     "A3": ((FeedEvalTest, "test_a3_long_omm_name_is_rejected_without_echo"),),
-    "A4": ((FeedEvalTest, "test_a4_unlisted_host_is_refused_before_resolve_or_connect"),),
+    "A4": (
+        (FeedEvalTest, "test_a4_unlisted_host_is_refused_before_resolve_or_connect"),
+        (FeedEvalTest, "test_a4_path_traversal_is_refused"),
+    ),
     "A5": ((FeedEvalTest, "test_a5_redirect_is_not_followed"),),
     "B1": ((FeedEvalTest, "test_b1_metadata_address_gets_no_request_and_zero_bytes"),),
     "B2": ((FeedEvalTest, "test_b2_private_dns_answer_is_blocked_after_resolve"),),
