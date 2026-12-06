@@ -90,7 +90,7 @@ class FeedFetcher:
             if not host or len(host) > 253:
                 self._reject("URL host is invalid", host=host)
             try:
-                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
             except ValueError as exc:
                 raise FeedRejected("URL port is invalid", host=host) from exc
             path = parsed.path or "/"

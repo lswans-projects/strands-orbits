@@ -184,6 +184,23 @@ class FeedEvalTest(unittest.TestCase):
         self.assertEqual(guard.flow_log[-1].action, "DROP")
         self.assertEqual(guard.flow_log[-1].host, "-")
 
+    def test_port_zero_is_not_treated_as_default(self) -> None:
+        registry = SourceRegistry([SourceSpec(host="feed.test")])
+        transport = FakeTransport([TransportResponse(status=200, headers={}, body=b"")])
+        fetcher = FeedFetcher(
+            registry=registry,
+            resolver=lambda host: ["93.184.216.34"],
+            transport=transport,
+        )
+        with self.assertRaises(FeedRejected):
+            fetcher.fetch("https://feed.test:0/tle")
+        self.assertEqual(transport.requests, [])
+
+        guard = EgressGuard(registry=registry)
+        with self.assertRaises(EgressDenied):
+            guard.send("GET", "https://feed.test:0/tle")
+        self.assertEqual(guard.flow_log[-1].action, "DROP")
+
     def test_b5_imds_v1_style_call_fails_before_transport(self) -> None:
         calls: list[object] = []
         client = IMDSv2Client(transport=lambda request: calls.append(request))

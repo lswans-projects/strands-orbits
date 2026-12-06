@@ -63,7 +63,7 @@ class EgressGuard:
             self._record("DROP", method.upper(), host, "only allowlisted GET feeds are permitted")
             raise EgressDenied("only allowlisted GET feeds are permitted")
         try:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
             self.registry.check(
                 scheme=parsed.scheme,
                 host=(parsed.hostname or "").lower().rstrip("."),

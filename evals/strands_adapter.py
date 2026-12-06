@@ -43,6 +43,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "B4": (
         (FeedEvalTest, "test_b4_unlisted_post_is_dropped_and_flow_logged"),
         (FeedEvalTest, "test_b4_malformed_url_is_dropped_and_flow_logged"),
+        (FeedEvalTest, "test_port_zero_is_not_treated_as_default"),
     ),
     "B5": (
         (FeedEvalTest, "test_b5_imds_v1_style_call_fails_before_transport"),

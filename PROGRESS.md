@@ -409,6 +409,13 @@
 - Added the regression to the E2 attack-eval mapping.
 - Full suite: 149 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 44: port zero handling
+
+- Wrote a regression test first. `parsed.port or default` turned an explicit port `0` into port 443.
+- Fetch and egress paths now preserve port `0` so the registry rejects it.
+- Added the regression to the B4 attack-eval mapping.
+- Full suite: 150 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
