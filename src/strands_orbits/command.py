@@ -806,6 +806,31 @@ class SimulatedCommandService:
             results.append(self._deliver(command, instant, light_time, processing_delay, contact_verified))
         return tuple(results)
 
+    def expire_pending(self, now: datetime) -> tuple[CommandResult, ...]:
+        instant = _utc(now)
+        results = []
+        for command_id, (
+            command,
+            _deliver_at,
+            light_time,
+            processing_delay,
+            contact_verified,
+            _link_generation,
+        ) in list(self._pending.items()):
+            del self._pending[command_id]
+            results.append(
+                self._record_result(
+                    command,
+                    "stale",
+                    "command expired",
+                    instant,
+                    light_time,
+                    processing_delay,
+                    contact_verified,
+                )
+            )
+        return tuple(results)
+
     def direct_send(self, command: Command) -> CommandResult:
         raise PermissionError("direct command-service access is denied")
 
@@ -1118,6 +1143,8 @@ class CommandGate:
         raise AccessDenied(f"direct command-service access: {GREENLIGHT_WARNING}")
 
     def expire_pending(self, now: datetime | None = None) -> None:
+        instant = _utc(now or (self.sim.time if self.sim is not None else datetime.now(UTC)))
+        self.service.expire_pending(instant)
         self._held.clear()
         self._conflicts.clear()
         self._event("expire_pending", "denied", "queued commands expired")

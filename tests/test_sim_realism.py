@@ -112,6 +112,20 @@ class SimRealismTest(unittest.TestCase):
         self.assertEqual(gate.service.delivery_log[-1].status, "denied")
         self.assertIn("fresh approval", gate.service.delivery_log[-1].reason)
 
+    def test_expire_pending_clears_delivery_queue(self) -> None:
+        sim = self.make_sim(CommunicationModel(processing_delay_seconds=100))
+        gate = self.make_gate(sim)
+        command = self.command(expires_in=600)
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(command, approval=approval, now=FAKE_EPOCH).status, "queued")
+
+        gate.expire_pending(now=FAKE_EPOCH)
+        self.assertEqual(gate.service.pending_count, 0)
+        sim.step(100)
+
+        self.assertEqual(gate.service.execution_count, 0)
+        self.assertEqual(gate.service.delivery_log[-1].status, "stale")
+
     def test_unverified_contact_window_is_not_used(self) -> None:
         window = ContactWindow(
             satellite_id="FAKE-1",

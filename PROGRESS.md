@@ -192,6 +192,12 @@
 - Added the regression to the E6 attack-eval mapping.
 - Full suite: 117 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 11: delivery queue expiry
+
+- Wrote a regression test first. `CommandGate.expire_pending()` logged queue expiry but left commands in the simulated delivery queue.
+- Added service-level queue expiry. Removed commands are recorded stale and cannot execute on later simulation steps.
+- Full suite: 118 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
