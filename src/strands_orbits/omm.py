@@ -121,6 +121,11 @@ class OMMRecord:
             raise TLEError("OMM EPOCH must be timezone-aware")
         if not 1957 <= self.epoch.year <= 2056:
             raise TLEError("OMM EPOCH year is outside the TLE range")
+        try:
+            validate_public_name(self.object_name, field="OMM OBJECT_NAME")
+            validate_object_id(self.object_id)
+        except ValueError as exc:
+            raise TLEError(str(exc)) from exc
         if self.classification not in {"U", "C", "S"}:
             raise TLEError("OMM CLASSIFICATION_TYPE is not allowed")
         for label, value in (

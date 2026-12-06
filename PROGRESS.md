@@ -364,6 +364,12 @@
 - `OMMRecord.__post_init__()` now validates classification, numeric ranges, and integer fields.
 - Full suite: 143 tests and 31 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 37: direct OMM name validation
+
+- Extended the direct-construction regression test to invalid object names and identifiers.
+- `OMMRecord.__post_init__()` now applies the same public-name and object-ID rules as the JSON parser.
+- Full suite: 143 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

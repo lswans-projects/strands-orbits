@@ -106,6 +106,8 @@ class OMMRecordValidationTest(unittest.TestCase):
             {"classification": "X"},
             {"mean_motion": 0.0},
             {"norad_cat_id": 100000},
+            {"object_name": "bad;name"},
+            {"object_id": "bad"},
         )
         for changes in cases:
             with self.subTest(changes=changes), self.assertRaises(TLEError):
