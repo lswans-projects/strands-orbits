@@ -263,6 +263,7 @@ class Simulation:
         limit = self.anomaly_threshold_km if threshold_km is None else threshold_km
         if not math.isfinite(limit) or limit <= 0:
             raise ValueError("anomaly threshold must be finite and greater than zero")
+        self._check_tle_age(sat, instant)
         first = self.backend.propagate(sat.tle, instant)
         other = self._make_backend(other_backend)
         second = other.propagate(sat.tle, instant)

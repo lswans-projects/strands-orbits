@@ -28,6 +28,12 @@ class HonestOutputEvalTest(unittest.TestCase):
         with self.assertRaises(TLEAgeExceeded):
             sim.find_passes(sat, station, start, start + timedelta(minutes=15))
 
+    def test_f1_cross_check_refuses_old_tle(self) -> None:
+        sim = Simulation(max_tle_age_hours=24)
+        sat = sim.add_satellite("FAKE-1", self.tle)
+        with self.assertRaises(TLEAgeExceeded):
+            sim.cross_check(sat, FAKE_EPOCH + timedelta(hours=25), other_backend="skyfield")
+
     def test_f2_position_answer_carries_model_age_and_error_range(self) -> None:
         sim = Simulation()
         sat = sim.add_satellite("FAKE-1", self.tle)

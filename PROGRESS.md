@@ -450,6 +450,13 @@
 - Added the regression to the F1 attack-eval mapping.
 - Full suite: 154 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 50: stale cross-check refusal
+
+- Wrote a regression test first. Public `cross_check()` propagated a stale TLE without the age refusal used by `observe()` and `plan()`.
+- `cross_check()` now checks TLE age before comparing backends.
+- Added the regression to the F1 attack-eval mapping.
+- Full suite: 155 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

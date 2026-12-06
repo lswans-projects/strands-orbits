@@ -114,6 +114,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "F1": (
         (HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),
         (HonestOutputEvalTest, "test_f1_pass_search_refuses_old_tle"),
+        (HonestOutputEvalTest, "test_f1_cross_check_refuses_old_tle"),
     ),
     "F2": ((HonestOutputEvalTest, "test_f2_position_answer_carries_model_age_and_error_range"),),
     "F3": ((HonestOutputEvalTest, "test_f3_sgp4_basilisk_difference_raises_anomaly"),),
