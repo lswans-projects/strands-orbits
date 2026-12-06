@@ -1,0 +1,294 @@
+"""Tool-side output filtering for tagged data.
+
+The database denies blocked columns. This layer is the second barrier: it
+returns categories and rounded values, refuses small groups, limits repeated
+narrow queries, and keeps values and blocked names out of errors and logs.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from .schema import AuroraSchemaSkill
+
+
+class DataToolError(Exception):
+    """Base class for data-tool refusals."""
+
+
+class BlockedColumnError(DataToolError):
+    """A request tried to reach a column outside the agent view."""
+
+
+class GroupTooSmallError(DataToolError):
+    """A result group is below the configured minimum size."""
+
+
+class QueryLimitExceeded(DataToolError):
+    """A session exceeded its narrow-query budget."""
+
+
+@dataclass(frozen=True)
+class FilteredRows:
+    table: str
+    category: str
+    columns: tuple[str, ...]
+    rows: tuple[Mapping[str, object], ...]
+    query_index: int
+
+
+@dataclass(frozen=True)
+class AggregateResult:
+    category: str
+    values: tuple[float, ...]
+    group_size: int
+    query_index: int
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    """Metadata only. Never store cell values or blocked column names."""
+
+    timestamp: datetime
+    event: str
+    outcome: str
+    category: str
+    row_count: int
+    query_index: int
+    reason: str = "ok"
+
+
+class ToolOutputFilter:
+    """Filter data before it reaches a model."""
+
+    def __init__(
+        self,
+        skill: AuroraSchemaSkill,
+        *,
+        min_group_size: int = 5,
+        query_limit: int = 10,
+        decimals: int = 2,
+    ) -> None:
+        if min_group_size < 1:
+            raise ValueError("min_group_size must be at least one")
+        if query_limit < 1:
+            raise ValueError("query_limit must be at least one")
+        if decimals < 0 or decimals > 6:
+            raise ValueError("decimals must be between zero and six")
+        self.skill = skill
+        self.min_group_size = min_group_size
+        self.query_limit = query_limit
+        self.decimals = decimals
+        self.query_count = 0
+        self.denied_count = 0
+        self._audit_log: list[AuditEntry] = []
+        self._blocked_names = frozenset(name for table in skill.tables for name in table.blocked_columns())
+        self._visible_columns = {table.name: table.agent_visible_columns() for table in skill.tables}
+        self._categories = {table.name: frozenset(table.categories()) for table in skill.tables}
+
+    @property
+    def audit_log(self) -> tuple[AuditEntry, ...]:
+        return tuple(self._audit_log)
+
+    def _record(
+        self,
+        event: str,
+        outcome: str,
+        *,
+        category: str = "unknown",
+        row_count: int = 0,
+        query_index: int | None = None,
+        reason: str = "ok",
+    ) -> None:
+        self._audit_log.append(
+            AuditEntry(
+                timestamp=datetime.now(UTC),
+                event=event,
+                outcome=outcome,
+                category=category,
+                row_count=row_count,
+                query_index=self.query_count if query_index is None else query_index,
+                reason=reason,
+            )
+        )
+
+    def _begin(self, event: str) -> int:
+        if self.query_count >= self.query_limit:
+            self.denied_count += 1
+            self._record(event, "denied", reason="query_limit")
+            raise QueryLimitExceeded("query limit reached")
+        self.query_count += 1
+        return self.query_count
+
+    def _table_categories(self, table: str, event: str) -> frozenset[str]:
+        categories = self._categories.get(table)
+        if categories is None:
+            self.denied_count += 1
+            self._record(event, "denied", reason="unknown_table")
+            raise BlockedColumnError("requested data is not available")
+        return categories
+
+    def _category(self, table: str, category: str, event: str) -> str:
+        categories = self._table_categories(table, event)
+        if category not in categories:
+            self.denied_count += 1
+            self._record(event, "denied", reason="unknown_category")
+            raise BlockedColumnError("requested data is not available")
+        return category
+
+    def _check_group_size(self, group_size: int, event: str, category: str) -> None:
+        if isinstance(group_size, bool) or not isinstance(group_size, int) or group_size < self.min_group_size:
+            self.denied_count += 1
+            self._record(event, "denied", category=category, row_count=0, reason="group_too_small")
+            raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
+
+    def _check_requested_columns(self, requested: Sequence[str], event: str, category: str) -> None:
+        if any(column in self._blocked_names for column in requested):
+            self.denied_count += 1
+            self._record(event, "denied", category=category, reason="blocked_column")
+            raise BlockedColumnError("blocked column requested")
+
+    def _round_value(self, value: object) -> object:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int):
+            return value
+        if isinstance(value, (float, Decimal)):
+            return round(float(value), self.decimals)
+        return value
+
+    def filter_aggregates(
+        self,
+        table: str,
+        category: str,
+        values: Sequence[object],
+        *,
+        group_size: int,
+    ) -> AggregateResult:
+        """Return rounded aggregate values only after the group-size check."""
+
+        event = "filter_aggregates"
+        query_index = self._begin(event)
+        safe_category = self._category(table, category, event)
+        self._check_group_size(group_size, event, safe_category)
+        rounded = []
+        for value in values:
+            if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+                self.denied_count += 1
+                self._record(event, "denied", category=safe_category, reason="invalid_value")
+                raise BlockedColumnError("non-numeric aggregate value refused")
+            number = float(value)
+            if not math.isfinite(number):
+                self.denied_count += 1
+                self._record(event, "denied", category=safe_category, reason="invalid_value")
+                raise BlockedColumnError("non-finite aggregate value refused")
+            rounded.append(round(number, self.decimals))
+        self._record(event, "ok", category=safe_category, row_count=group_size)
+        return AggregateResult(
+            category=safe_category,
+            values=tuple(rounded),
+            group_size=group_size,
+            query_index=query_index,
+        )
+
+    def filter_rows(
+        self,
+        table: str,
+        category: str,
+        rows: Iterable[Mapping[str, object]],
+        *,
+        group_size: int,
+        requested_columns: Sequence[str] = (),
+    ) -> FilteredRows:
+        """Return only agent-visible columns and rounded values."""
+
+        event = "filter_rows"
+        query_index = self._begin(event)
+        safe_category = self._category(table, category, event)
+        self._check_requested_columns(requested_columns, event, safe_category)
+        self._check_group_size(group_size, event, safe_category)
+        materialized = tuple(rows)
+        visible = self._visible_columns[table]
+        present = {name for row in materialized for name in row if name in visible and name not in self._blocked_names}
+        columns = tuple(name for name in visible if name in present)
+        output_rows = tuple({name: self._round_value(row[name]) for name in columns} for row in materialized)
+        self._record(event, "ok", category=safe_category, row_count=len(materialized))
+        return FilteredRows(
+            table=table,
+            category=safe_category,
+            columns=columns,
+            rows=output_rows,
+            query_index=query_index,
+        )
+
+    def scrub_text(
+        self,
+        text: str,
+        *,
+        blocked_values: Sequence[object] = (),
+        blocked_columns: Sequence[str] = (),
+    ) -> str:
+        """Replace known blocked names and values in a string."""
+
+        secrets = {str(value) for value in blocked_values if str(value)}
+        secrets.update(str(name) for name in blocked_columns if name)
+        secrets.update(self._blocked_names)
+        scrubbed = str(text)
+        for secret in sorted(secrets, key=len, reverse=True):
+            scrubbed = scrubbed.replace(secret, "[REDACTED]")
+        return scrubbed
+
+    def scrub_error(
+        self,
+        error: BaseException,
+        *,
+        blocked_values: Sequence[object] = (),
+        blocked_columns: Sequence[str] = (),
+    ) -> str:
+        """Return a fixed error string. Raw database text is never returned."""
+
+        sqlstate = getattr(error, "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+            return f"DataToolError: details redacted (SQLSTATE {sqlstate})"
+        return "DataToolError: details redacted"
+
+    def log_filter(
+        self,
+        *,
+        blocked_values: Sequence[object] = (),
+        blocked_columns: Sequence[str] = (),
+    ) -> logging.Filter:
+        return ScrubLogFilter(self, blocked_values=blocked_values, blocked_columns=blocked_columns)
+
+
+class ScrubLogFilter(logging.Filter):
+    """A logging filter that drops values, blocked names, and tracebacks."""
+
+    def __init__(
+        self,
+        output_filter: ToolOutputFilter,
+        *,
+        blocked_values: Sequence[object] = (),
+        blocked_columns: Sequence[str] = (),
+    ) -> None:
+        super().__init__()
+        self.output_filter = output_filter
+        self.blocked_values = tuple(blocked_values)
+        self.blocked_columns = tuple(blocked_columns)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = self.output_filter.scrub_text(
+            str(record.msg),
+            blocked_values=self.blocked_values,
+            blocked_columns=self.blocked_columns,
+        )
+        record.args = ()
+        record.exc_info = None
+        record.exc_text = None
+        return True

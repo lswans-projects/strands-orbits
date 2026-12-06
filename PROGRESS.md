@@ -51,7 +51,16 @@
 - No Aurora branch was created or tested. `docs/aurora-branch.md` gives Lucas the 24-hour auto-pause setting and test command.
 - Full suite: 39 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
+### Phase 4: tool output filter
+
+- Ran the phase baseline first: 39 tests passed.
+- Wrote C5, C7, and C8 tests first. They failed on the missing output-filter interface.
+- Added `ToolOutputFilter` with category-scoped rows, rounded values, minimum group size, and a per-session query budget.
+- Added fixed redacted errors, metadata-only audit entries, and a logging filter that removes blocked names, values, and tracebacks.
+- C5, C7, and C8 pass in the local suite.
+- Full suite: 44 tests passed. `hatch run lint` passed (ruff, format, mypy).
+
 ### Next
 
-- Phase 4: tool output filter, categories, rounded values, minimum group size, query limits, scrubbed errors and logs. Evals C5, C7, C8.
-- Phases 5-7 remain. No release claim is allowed.
+- Phase 5: identity checks, US-person claim on every call, revocation, and no acting as another user. Evals D1-D4.
+- Phases 6-7 remain. No release claim is allowed.

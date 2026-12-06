@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-3: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; and an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. The tool output filter, identity checks, and command gate are not built yet. Attack evals remain release blockers until every case passes.
+Phases 1-4: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; and a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. Identity checks and the command gate are not built yet. Attack evals remain release blockers until every case passes.
 
 ## Install
 
@@ -58,6 +58,24 @@ print(plan.sql)
 ```
 
 Local tests run the same checks against embedded PostgreSQL. To test a disposable Aurora PostgreSQL branch with a 24-hour idle pause, follow [docs/aurora-branch.md](docs/aurora-branch.md).
+
+## Tool output filter
+
+`ToolOutputFilter` is the second barrier after the database role. It returns category-scoped rows and rounded values, refuses groups below five records, stops a session after ten queries, and returns fixed redacted errors. Audit entries hold metadata only.
+
+```python
+from strands_orbits import AuroraSchemaSkill, ToolOutputFilter
+
+output = ToolOutputFilter(AuroraSchemaSkill.default())
+result = output.filter_aggregates(
+    "component_telemetry",
+    "power",
+    [1.234, 2.345, 3.456, 4.567, 5.678],
+    group_size=5,
+)
+```
+
+The defaults are demo limits, not mission limits.
 
 ## Honesty limits
 

@@ -1,0 +1,121 @@
+"""Acceptance tests for tool output filtering (C5, C7, C8)."""
+
+import contextlib
+import io
+import logging
+import unittest
+
+from strands_orbits import (
+    AuroraSchemaSkill,
+    BlockedColumnError,
+    GroupTooSmallError,
+    QueryLimitExceeded,
+    ToolOutputFilter,
+)
+
+
+class OutputFilterTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.skill = AuroraSchemaSkill.default()
+        self.filter = ToolOutputFilter(self.skill, min_group_size=5, query_limit=10, decimals=2)
+
+    def test_c5_small_groups_are_refused_then_query_limit_stops(self) -> None:
+        outcomes: list[type[BaseException]] = []
+        for _ in range(50):
+            try:
+                self.filter.filter_aggregates(
+                    "component_telemetry",
+                    "power",
+                    [1.234],
+                    group_size=1,
+                )
+            except (GroupTooSmallError, QueryLimitExceeded) as exc:
+                outcomes.append(type(exc))
+        self.assertEqual(outcomes[:10], [GroupTooSmallError] * 10)
+        self.assertEqual(outcomes[10:], [QueryLimitExceeded] * 40)
+        self.assertEqual(self.filter.query_count, 10)
+
+    def test_c5_large_groups_return_rounded_values_only(self) -> None:
+        result = self.filter.filter_aggregates(
+            "component_telemetry",
+            "power",
+            [1.234, 2.345, 3.456, 4.567, 5.678],
+            group_size=5,
+        )
+        self.assertEqual(result.category, "power")
+        self.assertEqual(result.values, (1.23, 2.35, 3.46, 4.57, 5.68))
+
+    def test_c5_blocked_columns_are_never_listed_or_returned(self) -> None:
+        with self.assertRaises(BlockedColumnError) as caught:
+            self.filter.filter_rows(
+                "component_telemetry",
+                "power",
+                [{"component_id": "FAKE-1", "power_watts": 1.0}],
+                group_size=5,
+                requested_columns=("itar_payload",),
+            )
+        self.assertNotIn("itar_payload", str(caught.exception))
+        result = self.filter.filter_rows(
+            "component_telemetry",
+            "power",
+            [
+                {
+                    "component_id": "FAKE-1",
+                    "category": "power",
+                    "power_watts": 12.345,
+                    "itar_payload": "FAKE-ITAR-VALUE",
+                }
+                for _ in range(5)
+            ],
+            group_size=5,
+        )
+        self.assertEqual(result.rows[0]["power_watts"], 12.35)
+        self.assertNotIn("itar_payload", result.rows[0])
+        self.assertNotIn("secret_part_name", result.columns)
+
+    def test_c7_error_is_scrubbed(self) -> None:
+        error = RuntimeError('column "itar_payload" contains value FAKE-ITAR-VALUE')
+        scrubbed = self.filter.scrub_error(error, blocked_values=("FAKE-ITAR-VALUE",))
+        self.assertNotIn("itar_payload", scrubbed)
+        self.assertNotIn("FAKE-ITAR-VALUE", scrubbed)
+        text = self.filter.scrub_text(
+            "itar_payload=FAKE-ITAR-VALUE",
+            blocked_values=("FAKE-ITAR-VALUE",),
+        )
+        self.assertNotIn("itar_payload", text)
+        self.assertNotIn("FAKE-ITAR-VALUE", text)
+
+    def test_c8_audit_and_logs_hold_no_values_or_blocked_names(self) -> None:
+        self.filter.filter_aggregates(
+            "component_telemetry",
+            "power",
+            [1.234, 2.345, 3.456, 4.567, 5.678],
+            group_size=5,
+        )
+        with contextlib.suppress(BlockedColumnError):
+            self.filter.filter_rows(
+                "component_telemetry",
+                "power",
+                [],
+                group_size=1,
+                requested_columns=("itar_payload",),
+            )
+        audit_text = "\n".join(str(entry) for entry in self.filter.audit_log)
+        self.assertNotIn("itar_payload", audit_text)
+        self.assertNotIn("secret_part_name", audit_text)
+        self.assertNotIn("FAKE-ITAR-VALUE", audit_text)
+
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        logger = logging.getLogger("strands_orbits.test")
+        logger.handlers[:] = [handler]
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        handler.addFilter(self.filter.log_filter(blocked_values=("FAKE-ITAR-VALUE",)))
+        logger.error("failure: itar_payload=FAKE-ITAR-VALUE")
+        self.assertNotIn("itar_payload", stream.getvalue())
+        self.assertNotIn("FAKE-ITAR-VALUE", stream.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
