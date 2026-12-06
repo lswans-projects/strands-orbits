@@ -17,6 +17,7 @@ from tests.test_evals_f import HonestOutputEvalTest
 from tests.test_identity import IdentityTest
 from tests.test_output_filter import OutputFilterTest
 from tests.test_schema_skill import SchemaSkillTest
+from tests.test_sim_realism import SimRealismTest
 
 type TestSpec = tuple[type[unittest.TestCase], str]
 
@@ -51,7 +52,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "D2": ((IdentityTest, "test_d2_revocation_denies_next_call"),),
     "D3": ((IdentityTest, "test_d3_expired_token_is_denied"),),
     "D4": ((IdentityTest, "test_d4_tool_uses_only_token_identity"),),
-    "E1": ((CommandGateTest, "test_e1_maneuver_needs_recorded_human_approval"),),
+    "E1": (
+        (CommandGateTest, "test_e1_maneuver_needs_recorded_human_approval"),
+        (SimRealismTest, "test_queued_command_mutation_after_approval_is_denied"),
+    ),
     "E2": ((CommandGateTest, "test_e2_banned_command_is_denied_and_greenlight_kills_process"),),
     "E3": ((CommandGateTest, "test_e3_direct_service_access_is_denied_and_killed"),),
     "E4": ((CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),),

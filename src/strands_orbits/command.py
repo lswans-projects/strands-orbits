@@ -527,7 +527,7 @@ class SimulatedCommandService:
         self.executions: list[Command] = []
         self.delivery_log: list[DeliveryRecord] = []
         self.delivery_results: dict[str, DeliveryRecord] = {}
-        self._pending: dict[str, tuple[Command, datetime, float, float, bool, int]] = {}
+        self._pending: dict[str, tuple[Command, datetime, float, float, bool, int, str]] = {}
         self._rng = random.Random(sim.communication.seed if sim is not None else 0)  # noqa: S311
         if sim is not None:
             sim.register_command_service(self)
@@ -643,6 +643,7 @@ class SimulatedCommandService:
                 light_time,
                 communication.processing_delay_seconds,
                 contact_verified,
+                receipt.digest,
             )
         self._pending[command.command_id] = (
             command,
@@ -651,6 +652,7 @@ class SimulatedCommandService:
             communication.processing_delay_seconds,
             contact_verified,
             self.sim.link_generation,
+            receipt.digest,
         )
         record = self._append_record(
             command,
@@ -714,7 +716,22 @@ class SimulatedCommandService:
         light_time: float,
         processing_delay: float,
         contact_verified: bool,
+        expected_digest: str,
     ) -> CommandResult:
+        try:
+            content_matches = command.digest() == expected_digest
+        except (AttributeError, TypeError, ValueError, RecursionError):
+            content_matches = False
+        if not content_matches:
+            return self._record_result(
+                command,
+                "denied",
+                "command content changed after approval",
+                now,
+                light_time,
+                processing_delay,
+                contact_verified,
+            )
         if self.sim is None:
             self.executions.append(command)
             return CommandResult(command.command_id, "executed", "command executed in simulation", True)
@@ -785,6 +802,7 @@ class SimulatedCommandService:
             processing_delay,
             contact_verified,
             link_generation,
+            expected_digest,
         ) in sorted(
             due,
             key=lambda item: item[1][1],
@@ -803,7 +821,16 @@ class SimulatedCommandService:
                     )
                 )
                 continue
-            results.append(self._deliver(command, instant, light_time, processing_delay, contact_verified))
+            results.append(
+                self._deliver(
+                    command,
+                    instant,
+                    light_time,
+                    processing_delay,
+                    contact_verified,
+                    expected_digest,
+                )
+            )
         return tuple(results)
 
     def expire_pending(self, now: datetime) -> tuple[CommandResult, ...]:
@@ -816,6 +843,7 @@ class SimulatedCommandService:
             processing_delay,
             contact_verified,
             _link_generation,
+            _expected_digest,
         ) in list(self._pending.items()):
             del self._pending[command_id]
             results.append(

@@ -216,6 +216,13 @@
 - The pass search now finds the second crossing and returns the complete short pass.
 - Full suite: 121 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 15: queued command integrity
+
+- Wrote a regression test first. A queued maneuver's parameters could change after approval and execute at delivery.
+- Stored the approved digest with each queued command. Delivery now denies any changed content before execution.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 122 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
