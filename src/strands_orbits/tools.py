@@ -227,7 +227,8 @@ def command_gate_tool(gate: CommandGate) -> Any:
         if not command_id or not satellite_id or not kind:
             raise ValueError("command_id, satellite_id, and kind are required")
         parameters = _json_object(parameters_json, field="parameters_json")
-        issued = _optional_instant(issued_at, field="issued_at") or datetime.now(UTC)
+        default_now = gate.sim.time if gate.sim is not None else datetime.now(UTC)
+        issued = _optional_instant(issued_at, field="issued_at") or default_now
         expires = _optional_instant(expires_at, field="expires_at") or issued + timedelta(minutes=5)
         approval = None
         if approval_json:

@@ -223,6 +223,12 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 122 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 16: simulation-time command defaults
+
+- Wrote a regression test first. The gate tool used wall-clock time when timestamps were omitted, breaking approval digests in historical simulations.
+- The gate tool now defaults command issue and expiry times to simulation time when a simulation clock is available.
+- Full suite: 123 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

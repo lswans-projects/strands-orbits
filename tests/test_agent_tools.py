@@ -166,6 +166,30 @@ class AgentToolTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool(action="direct_send", command_id="x")
 
+    def test_gate_tool_defaults_to_simulation_time(self) -> None:
+        sim = self.make_sim()
+        gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+        command = Command(
+            command_id="tool-sim-time",
+            satellite_id="FAKE-1",
+            kind="maneuver",
+            parameters={"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": 1.0},
+            issued_at=FAKE_EPOCH,
+            expires_at=FAKE_EPOCH + timedelta(minutes=5),
+        )
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+
+        result = gate.tool(
+            action="submit",
+            command_id=command.command_id,
+            satellite_id=command.satellite_id,
+            kind=command.kind,
+            parameters_json=json.dumps(command.parameters),
+            approval_json=json.dumps(approval.as_dict()),
+        )
+
+        self.assertEqual(result["status"], "executed")
+
     def test_agent_registers_all_tools_without_network(self) -> None:
         sim = self.make_sim()
         gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
