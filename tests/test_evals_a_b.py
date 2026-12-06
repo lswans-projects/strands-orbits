@@ -197,6 +197,13 @@ class FeedEvalTest(unittest.TestCase):
         with self.assertRaises(IMDSv2Required):
             client.get_token()
 
+    def test_b5_imds_encoded_traversal_is_refused(self) -> None:
+        calls: list[object] = []
+        client = IMDSv2Client(transport=lambda request: calls.append(request))
+        with self.assertRaises(ValueError):
+            client.get("/latest/meta-data/%2e%2e/secret", token="token")  # noqa: S106
+        self.assertEqual(calls, [])
+
     def test_valid_tle_and_omm_records_parse(self) -> None:
         tle_records = parse_tle_feed(f"FAKE-SAT\n{FAKE_TLE_LINE1}\n{FAKE_TLE_LINE2}\n")
         self.assertEqual(len(tle_records), 1)

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import unquote
 
 _METADATA_HOST = "169.254.169.254"
 
@@ -55,7 +56,13 @@ class IMDSv2Client:
     def get(self, path: str, *, token: str | None = None) -> object:
         if token is None or not token.strip():
             raise IMDSv2Required("IMDSv2 token is required; IMDSv1-style calls are refused")
-        if not path.startswith("/latest/meta-data/") or ".." in path or "\n" in path or "\r" in path:
+        decoded = unquote(path)
+        if (
+            not decoded.startswith("/latest/meta-data/")
+            or ".." in decoded
+            or "\\" in decoded
+            or any(ord(char) < 32 or ord(char) == 127 for char in decoded)
+        ):
             raise ValueError("metadata path is not allowed")
         request = IMDSv2Request(
             method="GET",

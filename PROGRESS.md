@@ -370,6 +370,13 @@
 - `OMMRecord.__post_init__()` now applies the same public-name and object-ID rules as the JSON parser.
 - Full suite: 143 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 38: IMDS path traversal rejection
+
+- Wrote a regression test first. Encoded `..` segments passed the metadata path check.
+- `IMDSv2Client.get()` now decodes and rejects traversal, backslashes, and control characters.
+- Added the regression to the B5 attack-eval mapping.
+- Full suite: 144 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
