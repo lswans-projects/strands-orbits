@@ -279,6 +279,24 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_expired_held_approval_can_be_retried(self) -> None:
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH).status,
+            "held",
+        )
+        later = FAKE_EPOCH + timedelta(seconds=400)
+        self.gate.complete(first.command_id)
+        self.assertEqual(self.gate.resolve_conflict(second.command_id, now=later).status, "denied")
+
+        fresh = self.gate.approvals.approve(second, "alice", now=later)
+        self.assertEqual(self.gate.submit(second, approval=fresh, now=later).status, "executed")
+
     def test_open_safety_settings_fail_closed(self) -> None:
         with patch.dict(os.environ, {"ORBITS_GREENLIGHT_MODE": "invalid"}), self.assertRaises(ConfigError):
             CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=self.sim)

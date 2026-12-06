@@ -498,6 +498,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 159 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 57: held-command retry after approval expiry
+
+- Wrote a regression test first. A held command stayed `held` after its approval expired and could not be retried.
+- `resolve_conflict()` now clears stale held state and only records terminal outcomes that should block retries.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 160 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

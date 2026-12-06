@@ -1170,11 +1170,24 @@ class CommandGate:
         self._sync_delivery()
         held = self._held.pop(command_id, None)
         if held is None:
+            stored = self._results.get(command_id)
+            if stored is not None and stored.status == "held":
+                del self._results[command_id]
+                self._digests.pop(command_id, None)
             return CommandResult(command_id, "denied", "no held command", False)
         command, approval = held
+        stored = self._results.get(command_id)
+        if stored is not None and stored.status == "held":
+            del self._results[command_id]
+            self._digests.pop(command_id, None)
+        try:
+            digest = command.digest()
+        except (AttributeError, TypeError, ValueError, RecursionError):
+            return self._deny(command, "command structure is invalid")
         if not approve:
             result = CommandResult(command_id, "denied", "human rejected conflict")
             self._results[command_id] = result
+            self._digests[command_id] = digest
             self._log(command, "denied", result.reason)
             return result
         spec = self.manifests.for_satellite(command.satellite_id).command(command.kind)
@@ -1184,6 +1197,7 @@ class CommandGate:
             self._held[command_id] = (command, approval)
             result = CommandResult(command_id, "held", "still waiting for conflicting maneuver")
             self._results[command_id] = result
+            self._digests[command_id] = digest
             self._log(command, "held", result.reason)
             return result
         if approval is None or not self.approvals.verify(approval, command, instant):
@@ -1195,7 +1209,9 @@ class CommandGate:
         except (CommandExpired, PermissionError):
             self._conflicts.pop(spec.conflict_key, None)
             return self._deny(command, "command service refused")
-        self._results[command_id] = result
+        if result.status in {"executed", "queued", "held"}:
+            self._results[command_id] = result
+            self._digests[command_id] = digest
         self._log(command, result.status, result.reason)
         return result
 
