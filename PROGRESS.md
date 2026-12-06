@@ -416,6 +416,12 @@
 - Added the regression to the B4 attack-eval mapping.
 - Full suite: 150 tests and 33 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 45: path parameter traversal
+
+- Extended the source-path regression test with `..;` and encoded path parameters.
+- `SourceSpec.match()` now rejects dot segments before a semicolon path parameter.
+- Full suite: 150 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

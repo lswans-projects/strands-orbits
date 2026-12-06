@@ -35,7 +35,7 @@ class SourceSpec:
         decoded_path = unquote(path)
         if "\\" in decoded_path or any(ord(char) < 32 or ord(char) == 127 for char in decoded_path):
             return "path contains invalid characters"
-        if any(segment in {".", ".."} for segment in decoded_path.split("/")):
+        if any(segment.partition(";")[0] in {".", ".."} for segment in decoded_path.split("/")):
             return "path contains dot segments"
         if format.lower() not in self.formats:
             return "feed format is not allowed for this source"

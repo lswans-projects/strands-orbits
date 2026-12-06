@@ -86,6 +86,8 @@ class FeedEvalTest(unittest.TestCase):
             "/NORAD/elements/../secret",
             "/NORAD/elements/%2e%2e/secret",
             "/NORAD/elements/..\\secret",
+            "/NORAD/elements/..;/secret",
+            "/NORAD/elements/%2e%2e%3b/secret",
         ):
             with self.subTest(path=path), self.assertRaises(FeedRejected):
                 registry.check(scheme="https", host="feed.test", port=443, path=path, format="tle")
