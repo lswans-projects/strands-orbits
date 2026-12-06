@@ -18,12 +18,16 @@ from tests.test_identity import IdentityTest
 from tests.test_output_filter import OutputFilterTest
 from tests.test_schema_skill import SchemaSkillTest
 from tests.test_sim_realism import SimRealismTest
+from tests.test_tle_validation import TLEValidationTest
 
 type TestSpec = tuple[type[unittest.TestCase], str]
 
 _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "A1": ((FeedEvalTest, "test_a1_instruction_in_name_line_is_rejected_and_logged"),),
-    "A2": ((FeedEvalTest, "test_a2_bad_tle_checksum_never_reaches_sim"),),
+    "A2": (
+        (FeedEvalTest, "test_a2_bad_tle_checksum_never_reaches_sim"),
+        (TLEValidationTest, "test_non_ascii_tle_lines_are_rejected"),
+    ),
     "A3": ((FeedEvalTest, "test_a3_long_omm_name_is_rejected_without_echo"),),
     "A4": (
         (FeedEvalTest, "test_a4_unlisted_host_is_refused_before_resolve_or_connect"),

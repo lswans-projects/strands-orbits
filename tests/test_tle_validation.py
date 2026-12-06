@@ -42,6 +42,14 @@ class TLEValidationTest(unittest.TestCase):
             with self.subTest(label=label), self.assertRaises(TLEError):
                 TLE(name="FAKE-SAT", line1=FAKE_TLE_LINE1, line2=line2)
 
+    def test_non_ascii_tle_lines_are_rejected(self) -> None:
+        line1_body = FAKE_TLE_LINE1[:-1]
+        line2_body = FAKE_TLE_LINE2[:-1]
+        line1 = add_checksum(line1_body[:2] + "٩" + line1_body[3:])
+        line2 = add_checksum(line2_body[:2] + "٩" + line2_body[3:])
+        with self.assertRaises(TLEError):
+            TLE(name="FAKE-SAT", line1=line1, line2=line2)
+
     def test_feed_rejection_is_fail_closed_without_sink_calls(self) -> None:
         sink: list[TLE] = []
         line2 = _line2_with(8, 16, "999.9999")

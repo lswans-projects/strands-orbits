@@ -67,6 +67,8 @@ class TLE:
         for label, line, prefix in (("line1", self.line1, "1 "), ("line2", self.line2, "2 ")):
             if len(line) != 69:
                 raise TLEError(f"TLE {label} must be 69 characters, got {len(line)}")
+            if any(ord(char) > 127 for char in line):
+                raise TLEError(f"TLE {label} must be ASCII")
             if not line.startswith(prefix):
                 raise TLEError(f"TLE {label} must start with {prefix!r}")
             if not _checksum_ok(line):

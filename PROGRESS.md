@@ -304,6 +304,13 @@
 - `OrbitsConfig.from_env()` now raises `ConfigError` when the endpoint flag is set.
 - Full suite: 134 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 28: ASCII TLE enforcement
+
+- Wrote a regression test first. TLE lines with Arabic-Indic digits passed checksum and numeric parsing.
+- `TLE` now rejects any non-ASCII character in the two element lines.
+- Added the regression to the A2 attack-eval mapping.
+- Full suite: 135 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
