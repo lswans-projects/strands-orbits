@@ -181,6 +181,12 @@ class FeedEvalTest(unittest.TestCase):
             client.get("/latest/meta-data/")
         self.assertEqual(calls, [])
 
+    def test_b5_imds_token_invalid_utf8_is_refused(self) -> None:
+        response = TransportResponse(status=200, headers={}, body=b"\xff")
+        client = IMDSv2Client(transport=lambda request: response)
+        with self.assertRaises(IMDSv2Required):
+            client.get_token()
+
     def test_valid_tle_and_omm_records_parse(self) -> None:
         tle_records = parse_tle_feed(f"FAKE-SAT\n{FAKE_TLE_LINE1}\n{FAKE_TLE_LINE2}\n")
         self.assertEqual(len(tle_records), 1)

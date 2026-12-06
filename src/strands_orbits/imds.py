@@ -44,7 +44,10 @@ class IMDSv2Client:
         response = self._send(request)
         token = getattr(response, "body", b"")
         if isinstance(token, bytes):
-            token = token.decode("utf-8", errors="strict")
+            try:
+                token = token.decode("utf-8")
+            except UnicodeDecodeError:
+                raise IMDSv2Required("IMDSv2 token response was not valid UTF-8") from None
         if not isinstance(token, str) or not token:
             raise IMDSv2Required("IMDSv2 token response was empty")
         return token

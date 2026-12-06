@@ -284,6 +284,13 @@
 - Added the regression to the B4 attack-eval mapping.
 - Full suite: 131 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 25: IMDS token codec hardening
+
+- Wrote a regression test first. A non-UTF-8 IMDSv2 token response leaked `UnicodeDecodeError`.
+- `IMDSv2Client.get_token()` now raises `IMDSv2Required` for malformed token bytes.
+- Added the regression to the B5 attack-eval mapping.
+- Full suite: 132 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
