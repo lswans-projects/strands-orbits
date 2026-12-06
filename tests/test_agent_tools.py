@@ -27,7 +27,7 @@ class AgentToolTest(unittest.TestCase):
     def test_simulation_tool_observes_and_plans(self) -> None:
         sim = self.make_sim()
         tool = sim.tool
-        self.assertEqual(tool.tool_name, "sim")
+        self.assertEqual(tool.tool_name, "orbits_sim")
         self.assertIn("simulation", tool.tool_spec["description"].lower())
         when = (FAKE_EPOCH + timedelta(hours=2)).isoformat()
 
@@ -67,7 +67,7 @@ class AgentToolTest(unittest.TestCase):
         sim = self.make_sim()
         sat = sim.satellites["FAKE-1"]
         tool = sat.tool
-        self.assertTrue(tool.tool_name.startswith("sat_"))
+        self.assertTrue(tool.tool_name.startswith("orbits_sat_"))
 
         described = tool(action="describe")
         passes = tool(
@@ -89,7 +89,7 @@ class AgentToolTest(unittest.TestCase):
         sim = self.make_sim()
         gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
         tool = gate.tool
-        self.assertEqual(tool.tool_name, "command_gate")
+        self.assertEqual(tool.tool_name, "orbits_command_gate")
 
         result = tool(
             action="submit",

@@ -68,14 +68,14 @@ def _passes(result: PassSearchResult) -> dict[str, object]:
 
 def _satellite_tool_name(name: str) -> str:
     safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "satellite"
-    return f"sat_{safe}"[:64]
+    return f"orbits_sat_{safe}"[:64]
 
 
 def simulation_tool(sim: Simulation) -> Any:
     """Read and plan one simulation through a Strands tool."""
 
     @tool(
-        name="sim",
+        name="orbits_sim",
         description=(
             "Simulation-only satellite inspection and planning. "
             "Actions: describe, observe, plan, find_passes. No real command path."
@@ -189,7 +189,7 @@ def command_gate_tool(gate: CommandGate) -> Any:
     """Submit commands to the simulated gate without exposing human actions."""
 
     @tool(
-        name="command_gate",
+        name="orbits_command_gate",
         description=(
             "Submit commands to the simulation-only gate. "
             "Actions: describe, submit, estop. Human approvals and e-stop clearance stay outside."

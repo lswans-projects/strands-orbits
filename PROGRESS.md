@@ -168,6 +168,7 @@
 - The gate tool submits through the existing command gate. It accepts human-signed approval JSON but exposes no approval, clearance, or direct-service action.
 - Added `HumanApproval.as_dict()` and a strict `from_mapping()` for signed approval transport.
 - Added direct tool calls and Strands `stream` invocation tests.
+- Namespaced tool names with `orbits_` to avoid collisions with `strands-robots` tools.
 - Full suite: 109 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
 ### Next

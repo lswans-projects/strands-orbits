@@ -177,7 +177,7 @@ These checks open local files only. They do not test a deployed service or prove
 
 ## Strands agent tools
 
-`Simulation.tool`, `Satellite.tool`, and `CommandGate.tool` expose simulation-only Strands tools. Simulation and satellite tools only describe, observe, plan, and find passes. They do not expose an action verb. The gate tool submits commands through the same approval, safety, and link checks as the Python API.
+`Simulation.tool`, `Satellite.tool`, and `CommandGate.tool` expose simulation-only Strands tools. Simulation and satellite tools only describe, observe, plan, and find passes. They do not expose an action verb. The gate tool submits commands through the same approval, safety, and link checks as the Python API. Tool names use an `orbits_` prefix so they do not collide with `strands-robots` tools.
 
 ```python
 from strands_orbits import CommandGate, ManifestRegistry, Simulation
