@@ -471,6 +471,12 @@
 - Updated the synthetic pass-search backend to return finite states.
 - Full suite: 156 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 53: eval status references
+
+- Updated `docs/eval-status.md` to name the test modules covering each eval group.
+- Kept the external deployment and identity gaps explicit.
+- Full suite: 156 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
