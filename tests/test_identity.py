@@ -12,6 +12,7 @@ from strands_orbits import (
     RevocationStore,
     SecureDataTool,
     TokenExpired,
+    TokenInvalid,
     TokenSigner,
     ToolOutputFilter,
     USPersonClaimRequired,
@@ -63,6 +64,10 @@ class IdentityTest(unittest.TestCase):
             self.service.authorize(token, now=self.now + timedelta(seconds=2))
         with self.assertRaises(ClaimRevoked):
             self.secure.call(token, lambda user_id: user_id, now=self.now + timedelta(seconds=2))
+
+    def test_non_ascii_token_is_invalid(self) -> None:
+        with self.assertRaises(TokenInvalid):
+            self.signer.verify("é.é", now=self.now)
 
     def test_d3_expired_token_is_denied(self) -> None:
         token = self.signer.issue("alice", us_person=True, now=self.now, ttl_seconds=1)

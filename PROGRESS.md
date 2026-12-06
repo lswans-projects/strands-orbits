@@ -132,6 +132,15 @@
 - Added communication evidence and a fifth Playwright check for queued delivery and link-loss invalidation.
 - Full suite: 94 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 5 passed.
 
+### Cycle 4: output-filter and token hardening
+
+- Wrote output-filter tests first. A caller-supplied group size could exceed the actual rows, and unknown columns were silently ignored.
+- Enforced actual row count against group size and refused unknown requested columns.
+- Wrote a masking test first. Raw `masked_serial` values reached the caller when rows bypassed the database view.
+- Masked columns are now masked again in the tool layer, preserving the database view behavior.
+- Wrote a non-ASCII token test first. It leaked `UnicodeEncodeError`; token verification now returns `TokenInvalid`.
+- Full suite: 98 tests and 19 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 5 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

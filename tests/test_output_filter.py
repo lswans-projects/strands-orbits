@@ -74,6 +74,50 @@ class OutputFilterTest(unittest.TestCase):
         self.assertNotIn("itar_payload", result.rows[0])
         self.assertNotIn("secret_part_name", result.columns)
 
+    def test_actual_row_count_must_match_group_size(self) -> None:
+        rows = [
+            {
+                "component_id": "FAKE-1",
+                "category": "power",
+                "power_watts": 1.0,
+                "data_tag": "PUBLIC",
+            }
+        ]
+        with self.assertRaises(GroupTooSmallError):
+            self.filter.filter_rows("component_telemetry", "power", rows, group_size=5)
+
+    def test_unknown_requested_column_is_refused(self) -> None:
+        rows = [
+            {
+                "component_id": "FAKE-1",
+                "category": "power",
+                "power_watts": 1.0,
+                "data_tag": "PUBLIC",
+            }
+            for _ in range(5)
+        ]
+        with self.assertRaises(BlockedColumnError):
+            self.filter.filter_rows(
+                "component_telemetry",
+                "power",
+                rows,
+                group_size=5,
+                requested_columns=("not_a_column",),
+            )
+
+    def test_masked_columns_are_masked_again_by_tool_filter(self) -> None:
+        rows = [
+            {
+                "component_id": "FAKE-1",
+                "category": "component",
+                "masked_serial": "FAKE-SERIAL",
+                "data_tag": "PUBLIC",
+            }
+            for _ in range(5)
+        ]
+        result = self.filter.filter_rows("component_telemetry", "component", rows, group_size=5)
+        self.assertEqual(result.rows[0]["masked_serial"], "[MASKED]")
+
     def test_itar_or_untagged_rows_are_refused(self) -> None:
         for tag in ("ITAR", None):
             rows = [

@@ -90,6 +90,9 @@ class ToolOutputFilter:
         self._audit_log: list[AuditEntry] = []
         self._blocked_names = frozenset(name for table in skill.tables for name in table.blocked_columns())
         self._visible_columns = {table.name: table.agent_visible_columns() for table in skill.tables}
+        self._masked_columns = {
+            table.name: frozenset(column.name for column in table.columns if column.masked) for table in skill.tables
+        }
         self._categories = {table.name: frozenset(table.categories()) for table in skill.tables}
 
     @property
@@ -148,11 +151,22 @@ class ToolOutputFilter:
             self._record(event, "denied", category=category, row_count=0, reason="group_too_small")
             raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
 
-    def _check_requested_columns(self, requested: Sequence[str], event: str, category: str) -> None:
-        if any(column in self._blocked_names for column in requested):
+    def _check_requested_columns(
+        self,
+        table: str,
+        requested: Sequence[str],
+        event: str,
+        category: str,
+    ) -> None:
+        if any(column in self._blocked_names for column in requested if isinstance(column, str)):
             self.denied_count += 1
             self._record(event, "denied", category=category, reason="blocked_column")
             raise BlockedColumnError("blocked column requested")
+        visible = self._visible_columns.get(table, ())
+        if any(not isinstance(column, str) or column not in visible for column in requested):
+            self.denied_count += 1
+            self._record(event, "denied", category=category, reason="unknown_column")
+            raise BlockedColumnError("requested data is not available")
 
     def _round_value(self, value: object) -> object:
         if isinstance(value, bool):
@@ -162,6 +176,11 @@ class ToolOutputFilter:
         if isinstance(value, (float, Decimal)):
             return round(float(value), self.decimals)
         return value
+
+    def _output_value(self, table: str, column: str, value: object) -> object:
+        if column in self._masked_columns.get(table, ()):
+            return None if value is None else "[MASKED]"
+        return self._round_value(value)
 
     def filter_aggregates(
         self,
@@ -211,9 +230,13 @@ class ToolOutputFilter:
         event = "filter_rows"
         query_index = self._begin(event)
         safe_category = self._category(table, category, event)
-        self._check_requested_columns(requested_columns, event, safe_category)
+        self._check_requested_columns(table, requested_columns, event, safe_category)
         self._check_group_size(group_size, event, safe_category)
         materialized = tuple(rows)
+        if len(materialized) != group_size:
+            self.denied_count += 1
+            self._record(event, "denied", category=safe_category, row_count=0, reason="group_size_mismatch")
+            raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
         for row in materialized:
             if DataTag.parse(row.get("data_tag")) is DataTag.ITAR:
                 self.denied_count += 1
@@ -222,7 +245,9 @@ class ToolOutputFilter:
         visible = self._visible_columns[table]
         present = {name for row in materialized for name in row if name in visible and name not in self._blocked_names}
         columns = tuple(name for name in visible if name in present)
-        output_rows = tuple({name: self._round_value(row[name]) for name in columns} for row in materialized)
+        output_rows = tuple(
+            {name: self._output_value(table, name, row[name]) for name in columns} for row in materialized
+        )
         self._record(event, "ok", category=safe_category, row_count=len(materialized))
         return FilteredRows(
             table=table,

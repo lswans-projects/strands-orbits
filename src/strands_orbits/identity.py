@@ -117,7 +117,11 @@ class TokenSigner:
         if not isinstance(token, str) or token.count(".") != 1:
             raise TokenInvalid("token is malformed")
         payload, signature = token.split(".", 1)
-        if not hmac.compare_digest(signature, self._signature(payload)):
+        try:
+            expected_signature = self._signature(payload)
+        except (UnicodeEncodeError, ValueError):
+            raise TokenInvalid("token is malformed") from None
+        if not signature.isascii() or not hmac.compare_digest(signature, expected_signature):
             raise TokenInvalid("token signature is invalid")
         try:
             raw = json.loads(_b64decode(payload))
