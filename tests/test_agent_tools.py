@@ -166,6 +166,15 @@ class AgentToolTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool(action="direct_send", command_id="x")
 
+    def test_gate_tool_describe_reflects_sim_estop(self) -> None:
+        sim = self.make_sim()
+        gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+        sim.estop("fault", actor="agent")
+
+        described = gate.tool(action="describe")
+
+        self.assertTrue(described["estop_active"])
+
     def test_gate_tool_defaults_to_simulation_time(self) -> None:
         sim = self.make_sim()
         gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)

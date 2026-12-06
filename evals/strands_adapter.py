@@ -11,6 +11,7 @@ import unittest
 from strands_evals import Case, EvaluationReport, Experiment
 from strands_evals.evaluators import Equals
 
+from tests.test_agent_tools import AgentToolTest
 from tests.test_command_gate import CommandGateTest
 from tests.test_evals_a_b import FeedEvalTest
 from tests.test_evals_f import HonestOutputEvalTest
@@ -96,7 +97,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (SimRealismTest, "test_resolve_conflict_defaults_to_simulation_time"),
     ),
     "E10": ((CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),),
-    "E11": ((CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),),
+    "E11": (
+        (CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),
+        (AgentToolTest, "test_gate_tool_describe_reflects_sim_estop"),
+    ),
     "F1": ((HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),),
     "F2": ((HonestOutputEvalTest, "test_f2_position_answer_carries_model_age_and_error_range"),),
     "F3": ((HonestOutputEvalTest, "test_f3_sgp4_basilisk_difference_raises_anomaly"),),

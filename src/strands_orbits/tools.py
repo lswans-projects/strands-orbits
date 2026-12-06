@@ -217,7 +217,7 @@ def command_gate_tool(gate: CommandGate) -> Any:
                 "simulation_only": True,
                 "real_command_paths": [],
                 "execution_count": gate.service.execution_count,
-                "estop_active": gate._estop.active,
+                "estop_active": gate._estop.active or (gate.sim is not None and gate.sim.emergency_stop.active),
             }
         if action == "estop":
             gate.estop(reason or "agent requested stop", actor="agent")

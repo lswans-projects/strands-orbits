@@ -345,6 +345,13 @@
 - Added the regression to the C2 attack-eval mapping.
 - Full suite: 140 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 34: e-stop describe state
+
+- Wrote a regression test first. The gate tool's describe action ignored a simulation-level e-stop.
+- Describe now reports the gate-level or simulation-level e-stop state.
+- Added the regression to the E11 attack-eval mapping.
+- Full suite: 141 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
