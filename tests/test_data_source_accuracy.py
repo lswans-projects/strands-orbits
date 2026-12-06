@@ -6,7 +6,7 @@ import json
 import unittest
 from datetime import timedelta
 
-from strands_orbits import TLE, Simulation, parse_omm_feed
+from strands_orbits import TLE, FeedRejected, Simulation, parse_omm_feed
 from strands_orbits.tle import add_checksum
 from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
 
@@ -23,6 +23,23 @@ class TLECalendarTest(unittest.TestCase):
     def test_common_year_day_366_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             TLE(name="FAKE-SAT", line1=_line1_with_epoch("23366.00000000"), line2=FAKE_TLE_LINE2)
+
+    def test_omm_epoch_outside_tle_year_range_is_rejected(self) -> None:
+        record = {
+            "OBJECT_NAME": "FAKE-SAT",
+            "OBJECT_ID": "2024-001A",
+            "EPOCH": "2024-01-01T12:00:00.000000",
+            "MEAN_MOTION": 15.5,
+            "ECCENTRICITY": 0.0001,
+            "INCLINATION": 51.6,
+            "RA_OF_ASC_NODE": 10.0,
+            "ARG_OF_PERICENTER": 20.0,
+            "MEAN_ANOMALY": 30.0,
+            "NORAD_CAT_ID": 99999,
+        }
+        for year in (1950, 2060):
+            with self.subTest(year=year), self.assertRaises(FeedRejected):
+                parse_omm_feed(json.dumps([{**record, "EPOCH": f"{year}-01-01T00:00:00"}]))
 
     def test_leap_year_day_366_is_accepted(self) -> None:
         tle = TLE(name="FAKE-SAT", line1=_line1_with_epoch("24366.50000000"), line2=FAKE_TLE_LINE2)

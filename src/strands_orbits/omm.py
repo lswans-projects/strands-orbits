@@ -116,6 +116,12 @@ class OMMRecord:
     mean_motion_dot: float = 0.0
     mean_motion_ddot: float = 0.0
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.epoch, datetime) or self.epoch.tzinfo is None or self.epoch.utcoffset() is None:
+            raise TLEError("OMM EPOCH must be timezone-aware")
+        if not 1957 <= self.epoch.year <= 2056:
+            raise TLEError("OMM EPOCH year is outside the TLE range")
+
     @property
     def name(self) -> str:
         return self.object_name

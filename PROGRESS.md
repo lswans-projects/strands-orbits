@@ -352,6 +352,12 @@
 - Added the regression to the E11 attack-eval mapping.
 - Full suite: 141 tests and 25 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 35: OMM epoch range
+
+- Wrote a regression test first. OMM years 1950 and 2060 converted to different TLE years because TLE stores two-digit years.
+- `OMMRecord` now rejects epochs outside 1957-2056 and naive datetimes.
+- Full suite: 142 tests and 27 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
