@@ -11,7 +11,7 @@ These items need an owner or operator decision. The defaults below let the demo 
 | Revocation time (D21) | Deny on the next call when the cached claim is over 60 seconds old. | `ORBITS_REVOCATION_MAX_SECONDS` |
 | ITAR-adjacent model endpoint (D19) | No endpoint configured. ITAR model calls stay disabled. | `ORBITS_ITAR_MODEL_ENDPOINT` |
 | Greenlight integration (D26) | A local process hook kills an owned process and logs decisions. No AgentCore Gateway, Strands Box, or MCP integration is claimed. Tool denial remains mandatory. | `ORBITS_GREENLIGHT_MODE=process` |
-| Ground Station delivery versus demodulation (D48) | No live integration. Simulate contact windows and mark them unverified. | `ORBITS_GROUND_STATION_MODE=sim` |
+| Ground Station delivery versus demodulation (D48) | No live integration. Simulated contact windows must be marked `verified` before use; the simulator does not prove external verification. | `ORBITS_GROUND_STATION_MODE=sim` |
 | Aurora masking (D11) | Views plus column grants are implemented and pass local PostgreSQL tests. The agent role has no base-table read. Aurora-specific behavior still needs a branch test. | `ORBITS_AURORA_MASKING=views` |
 | Aurora branch verification (D15) | No AWS account was touched. Run `docs/aurora-branch.md` on a disposable branch with `SecondsUntilAutoPause=86400` (24 hours). | `ORBITS_TEST_POSTGRES_DSN` |
 | Basilisk install (section 3) | `bsk==2.12.2` installed and ran on 2026-12-05. The import name is `Basilisk`. The backend now shares the common interface and passes F3. Keep it optional and disabled by default. | `ORBITS_ENABLE_BASILISK=false` |

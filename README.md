@@ -8,7 +8,7 @@ Version 1 has no path that sends a command to a real satellite. Test data is fak
 
 ## Status
 
-Phases 1-6: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; and a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. Sim realism is not built yet. Attack evals remain release blockers until every case passes.
+Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All 67 local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.
 
 ## Install
 
@@ -101,6 +101,26 @@ The HMAC signer is a demo only. A real deployment must use a vetted IdP, real US
 
 `ProcessGreenlightHook` is the local backstop. It kills a process passed for a banned command and records `AGENT ACTION TERMINATED` plus observable decisions. `ORBITS_GREENLIGHT_MODE=process` is the default; `log` records without killing. `ORBITS_KEEPOUT_SOURCES` defaults to local operator volumes, and external source names fail closed.
 
+## Sim realism
+
+`CommunicationModel` adds light-time and processing delay, seeded drops, contact windows, and a delivery queue. `Simulation.step()` delivers due commands and expires commands at their expiry time. Contact windows must be marked verified before the simulator uses them.
+
+```python
+from datetime import UTC, datetime
+
+from strands_orbits import CommunicationModel, Simulation
+
+sim = Simulation(
+    start_time=datetime.now(UTC),
+    communication=CommunicationModel(
+        light_time_delay_seconds=2.5,
+        processing_delay_seconds=1.0,
+        drop_probability=0.01,
+        seed=7,
+    ),
+)
+```
+
 ## Honesty limits
 
 This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready**.
@@ -119,7 +139,9 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - The schema tests use local PostgreSQL. No Aurora branch was created or tested by the agent. Views plus column grants are the default; Aurora masking behavior still needs branch verification.
 - The identity layer uses a demo HMAC signer. It does not prove a real person's status, MFA, or vetting. Replace it with a vetted IdP before any real use.
 - The command gate and command service are in-process simulation checks, not a network security boundary. The Greenlight hook is local process control, not an AgentCore Gateway, Strands Box, or MCP integration.
+- Contact windows are simulated and must be marked `verified` before use. No AWS Ground Station contact-window verification or demodulation is implemented.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
+- Local eval coverage is mapped in [docs/eval-status.md](docs/eval-status.md). Local tests do not satisfy the release rule for Aurora, deployed network controls, external identity, or external Greenlight.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 
 The AWS notes above are point-in-time guidance, not legal or compliance advice. See the [AWS FedRAMP guide](https://docs.aws.amazon.com/fedramp/latest/userguide/introduction.html) and verify current AWS guidance before building on this pattern.

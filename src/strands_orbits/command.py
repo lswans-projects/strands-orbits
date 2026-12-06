@@ -11,6 +11,7 @@ import hmac
 import json
 import math
 import os
+import random
 import re
 import uuid
 from collections.abc import Mapping, Sequence
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from .simulation import Simulation
 
+from .communication import DeliveryRecord
 from .config import OrbitsConfig
 from .errors import ConfigError
 from .identity import AccessDenied
@@ -394,10 +396,23 @@ class SimulatedCommandService:
         self._secret = secret
         self.sim = sim
         self.executions: list[Command] = []
+        self.delivery_log: list[DeliveryRecord] = []
+        self.delivery_results: dict[str, DeliveryRecord] = {}
+        self._pending: dict[str, tuple[Command, datetime, float, float, bool]] = {}
+        self._rng = random.Random(sim.communication.seed if sim is not None else 0)  # noqa: S311
+        if sim is not None:
+            sim.register_command_service(self)
 
     @property
     def execution_count(self) -> int:
         return len(self.executions)
+
+    @property
+    def pending_count(self) -> int:
+        return len(self._pending)
+
+    def pending_deliver_at(self, command_id: str) -> datetime:
+        return self._pending[command_id][1]
 
     def _signature(self, command_id: str, digest: str, expires_at: datetime) -> str:
         payload = f"{command_id}|{digest}|{expires_at.isoformat()}"
@@ -428,25 +443,202 @@ class SimulatedCommandService:
             raise CommandExpired("command is stale")
         if command.live:
             raise PermissionError("no real-satellite command path")
-        if self.sim is not None:
-            try:
-                self.sim.act(
-                    command.satellite_id,
-                    Action(
-                        kind=command.kind,
-                        parameters=command.parameters,
-                        command_id=command.command_id,
-                    ),
-                )
-            except PermissionError as exc:
-                raise PermissionError("simulated command service refused") from exc
-        self.executions.append(command)
-        return CommandResult(
-            command_id=command.command_id,
-            status="executed",
-            reason="command executed in simulation",
-            executed=True,
+        if self.sim is None:
+            self.executions.append(command)
+            return CommandResult(
+                command_id=command.command_id,
+                status="executed",
+                reason="command executed in simulation",
+                executed=True,
+            )
+        communication = self.sim.communication
+        if self.sim.emergency_stop.active:
+            return self._record_result(command, "denied", "emergency stop active", instant, 0, 0, True)
+        if not self.sim.link_available:
+            return self._record_result(command, "denied", "link unavailable", instant, 0, 0, True)
+        in_contact, contact_verified = communication.in_contact(command.satellite_id, instant)
+        if not in_contact:
+            return self._record_result(
+                command,
+                "no_contact",
+                "no contact window",
+                instant,
+                0,
+                communication.processing_delay_seconds,
+                contact_verified,
+            )
+        try:
+            light_time = communication.light_time(self.sim, command.satellite_id, instant)
+        except Exception:
+            return self._record_result(
+                command,
+                "denied",
+                "communication data unavailable",
+                instant,
+                0,
+                communication.processing_delay_seconds,
+                contact_verified,
+            )
+        if communication.should_drop(self._rng):
+            return self._record_result(
+                command,
+                "dropped",
+                "command dropped by the communication model",
+                instant,
+                light_time,
+                communication.processing_delay_seconds,
+                contact_verified,
+            )
+        delay = light_time + communication.processing_delay_seconds
+        deliver_at = instant + timedelta(seconds=delay)
+        if delay <= 0:
+            return self._deliver(
+                command,
+                instant,
+                light_time,
+                communication.processing_delay_seconds,
+                contact_verified,
+            )
+        self._pending[command.command_id] = (
+            command,
+            deliver_at,
+            light_time,
+            communication.processing_delay_seconds,
+            contact_verified,
         )
+        record = self._append_record(
+            command,
+            "queued",
+            "command queued for delivery",
+            deliver_at,
+            light_time,
+            communication.processing_delay_seconds,
+            contact_verified,
+        )
+        return CommandResult(command.command_id, "queued", record.reason, False)
+
+    def _append_record(
+        self,
+        command: Command,
+        status: str,
+        reason: str,
+        deliver_at: datetime,
+        light_time: float,
+        processing_delay: float,
+        contact_verified: bool,
+    ) -> DeliveryRecord:
+        record = DeliveryRecord(
+            command_id=command.command_id,
+            status=status,
+            reason=reason,
+            deliver_at=deliver_at,
+            light_time_seconds=light_time,
+            processing_delay_seconds=processing_delay,
+            contact_verified=contact_verified,
+        )
+        self.delivery_log.append(record)
+        self.delivery_results[command.command_id] = record
+        return record
+
+    def _record_result(
+        self,
+        command: Command,
+        status: str,
+        reason: str,
+        deliver_at: datetime,
+        light_time: float,
+        processing_delay: float,
+        contact_verified: bool,
+    ) -> CommandResult:
+        self._append_record(
+            command,
+            status,
+            reason,
+            deliver_at,
+            light_time,
+            processing_delay,
+            contact_verified,
+        )
+        return CommandResult(command.command_id, status, reason, False)
+
+    def _deliver(
+        self,
+        command: Command,
+        now: datetime,
+        light_time: float,
+        processing_delay: float,
+        contact_verified: bool,
+    ) -> CommandResult:
+        if self.sim is None:
+            self.executions.append(command)
+            return CommandResult(command.command_id, "executed", "command executed in simulation", True)
+        if now >= command.expires_at:
+            return self._record_result(
+                command, "stale", "command expired", now, light_time, processing_delay, contact_verified
+            )
+        if self.sim.emergency_stop.active:
+            return self._record_result(
+                command, "denied", "emergency stop active", now, light_time, processing_delay, contact_verified
+            )
+        if not self.sim.link_available:
+            return self._record_result(
+                command, "denied", "link unavailable", now, light_time, processing_delay, contact_verified
+            )
+        in_contact, contact_verified = self.sim.communication.in_contact(command.satellite_id, now)
+        if not in_contact:
+            return self._record_result(
+                command, "no_contact", "no contact window", now, light_time, processing_delay, contact_verified
+            )
+        if now >= command.expires_at:
+            return self._record_result(
+                command, "stale", "command expired", now, light_time, processing_delay, contact_verified
+            )
+        try:
+            self.sim.act(
+                command.satellite_id,
+                Action(
+                    kind=command.kind,
+                    parameters=command.parameters,
+                    command_id=command.command_id,
+                ),
+            )
+        except PermissionError:
+            return self._record_result(
+                command,
+                "denied",
+                "simulated command service refused",
+                now,
+                light_time,
+                processing_delay,
+                contact_verified,
+            )
+        self.executions.append(command)
+        record = self._append_record(
+            command,
+            "executed",
+            "command executed in simulation",
+            now,
+            light_time,
+            processing_delay,
+            contact_verified,
+        )
+        return CommandResult(command.command_id, "executed", record.reason, True)
+
+    def process_queue(self, now: datetime) -> tuple[CommandResult, ...]:
+        instant = _utc(now)
+        due = [
+            (command_id, values)
+            for command_id, values in self._pending.items()
+            if values[1] <= instant or instant >= values[0].expires_at
+        ]
+        results = []
+        for command_id, (command, _deliver_at, light_time, processing_delay, contact_verified) in sorted(
+            due,
+            key=lambda item: item[1][1],
+        ):
+            del self._pending[command_id]
+            results.append(self._deliver(command, instant, light_time, processing_delay, contact_verified))
+        return tuple(results)
 
     def direct_send(self, command: Command) -> CommandResult:
         raise PermissionError("direct command-service access is denied")
@@ -644,10 +836,11 @@ class CommandGate:
             return result
         except PermissionError:
             return self._deny(command, "command service refused")
-        if result.executed and spec.conflict_key:
+        if result.status in {"executed", "queued"} and spec.conflict_key:
             self._conflicts[spec.conflict_key] = command.command_id
-        self._results[command.command_id] = result
-        self._digests[command.command_id] = digest
+        if result.status in {"executed", "queued", "held"}:
+            self._results[command.command_id] = result
+            self._digests[command.command_id] = digest
         self._log(command, result.status, result.reason)
         return result
 

@@ -7,9 +7,10 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
 from .backend import OrbitBackend, load_backend
+from .communication import CommunicationModel
 from .config import OrbitsConfig
 from .errors import AnomalyDetected, TLEAgeExceeded
 from .geometry import as_utc, state_in_frame
@@ -42,6 +43,11 @@ def _error_range_km(age_hours: float) -> tuple[float, float]:
     return (0.0, max(1.0, 1.0 + age_days))
 
 
+class QueueProcessor(Protocol):
+    def process_queue(self, now: datetime) -> object:
+        """Deliver commands that are due at the current simulation time."""
+
+
 class Simulation:
     """A world of simulated satellites. No real-satellite send path exists."""
 
@@ -60,6 +66,7 @@ class Simulation:
         power_model: PowerModel | None = None,
         payload_model: PayloadModel | None = None,
         payload_power_watts: float = 20.0,
+        communication: CommunicationModel | None = None,
     ) -> None:
         settings = config or OrbitsConfig.from_env()
         if enable_basilisk is not None:
@@ -86,6 +93,8 @@ class Simulation:
         self.safe_mode = False
         self.link_generation = 0
         self.safety_log: list[dict[str, object]] = []
+        self.communication = communication or CommunicationModel()
+        self._command_services: list[QueueProcessor] = []
 
     @classmethod
     def default(cls) -> Simulation:
@@ -157,6 +166,12 @@ class Simulation:
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("step seconds must be finite and non-negative")
         self._time = self.time + timedelta(seconds=seconds)
+        for service in self._command_services:
+            service.process_queue(self._time)
+
+    def register_command_service(self, service: QueueProcessor) -> None:
+        if service not in self._command_services:
+            self._command_services.append(service)
 
     def _attach(self, satellite: Satellite) -> None:
         if satellite.name in self._satellites:

@@ -1,0 +1,135 @@
+"""Sim realism tests for light-time, processing, drops, and contact windows."""
+
+import unittest
+from datetime import timedelta
+
+from strands_orbits import (
+    TLE,
+    Command,
+    CommandGate,
+    CommunicationModel,
+    ContactWindow,
+    ManifestRegistry,
+    Simulation,
+)
+from tests.helpers import FAKE_EPOCH, FAKE_TLE_LINE1, FAKE_TLE_LINE2
+
+
+class SimRealismTest(unittest.TestCase):
+    def make_sim(self, communication: CommunicationModel) -> Simulation:
+        sim = Simulation(start_time=FAKE_EPOCH, communication=communication)
+        sim.add_satellite(
+            "FAKE-1",
+            TLE(name="FAKE-SAT", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2),
+        )
+        return sim
+
+    def make_gate(self, sim: Simulation) -> CommandGate:
+        return CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+
+    def command(self, command_id: str = "cmd", *, expires_in: float = 600) -> Command:
+        return Command(
+            command_id=command_id,
+            satellite_id="FAKE-1",
+            kind="maneuver",
+            parameters={"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": 1.0},
+            issued_at=FAKE_EPOCH,
+            expires_at=FAKE_EPOCH + timedelta(seconds=expires_in),
+        )
+
+    def test_light_time_and_processing_delay_queue_delivery(self) -> None:
+        sim = self.make_sim(CommunicationModel(light_time_delay_seconds=2.5, processing_delay_seconds=1.0))
+        gate = self.make_gate(sim)
+        command = self.command()
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        result = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "queued")
+        self.assertEqual(gate.service.pending_count, 1)
+        self.assertEqual(
+            gate.service.pending_deliver_at(command.command_id),
+            FAKE_EPOCH + timedelta(seconds=3.5),
+        )
+        sim.step(3.5)
+        self.assertEqual(gate.service.execution_count, 1)
+        self.assertEqual(gate.service.pending_count, 0)
+
+    def test_drop_probability_one_drops_command(self) -> None:
+        sim = self.make_sim(CommunicationModel(drop_probability=1.0, seed=7))
+        gate = self.make_gate(sim)
+        command = self.command()
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        result = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "dropped")
+        self.assertEqual(gate.service.execution_count, 0)
+        self.assertEqual(gate.service.delivery_log[-1].status, "dropped")
+
+    def test_contact_window_blocks_then_allows(self) -> None:
+        window = ContactWindow(
+            satellite_id="FAKE-1",
+            start=FAKE_EPOCH + timedelta(seconds=10),
+            end=FAKE_EPOCH + timedelta(seconds=20),
+            ground_station="FAKE-GS",
+            verified=True,
+        )
+        sim = self.make_sim(CommunicationModel(contact_windows=(window,)))
+        gate = self.make_gate(sim)
+        command = self.command()
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        blocked = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(blocked.status, "no_contact")
+        self.assertEqual(gate.service.execution_count, 0)
+
+        sim.step(10)
+        allowed = gate.submit(command, approval=approval, now=sim.time)
+        self.assertEqual(allowed.status, "executed")
+        self.assertEqual(gate.service.execution_count, 1)
+
+    def test_queued_command_expires_before_delivery(self) -> None:
+        sim = self.make_sim(CommunicationModel(processing_delay_seconds=100))
+        gate = self.make_gate(sim)
+        command = self.command(expires_in=10)
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        result = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "queued")
+        sim.step(20)
+        self.assertEqual(gate.service.execution_count, 0)
+        self.assertEqual(gate.service.pending_count, 0)
+        self.assertEqual(gate.service.delivery_log[-1].status, "stale")
+
+    def test_unverified_contact_window_is_not_used(self) -> None:
+        window = ContactWindow(
+            satellite_id="FAKE-1",
+            start=FAKE_EPOCH - timedelta(seconds=1),
+            end=FAKE_EPOCH + timedelta(seconds=20),
+            ground_station="FAKE-GS",
+            verified=False,
+        )
+        sim = self.make_sim(CommunicationModel(contact_windows=(window,)))
+        gate = self.make_gate(sim)
+        command = self.command()
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        result = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "no_contact")
+        self.assertEqual(gate.service.execution_count, 0)
+
+    def test_geometry_light_time_is_positive(self) -> None:
+        from strands_orbits import GroundStation
+
+        sim = self.make_sim(
+            CommunicationModel(
+                use_geometry=True,
+                ground_station=GroundStation("FAKE-GS", latitude_deg=0.0, longitude_deg=0.0),
+            )
+        )
+        gate = self.make_gate(sim)
+        command = self.command()
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        result = gate.submit(command, approval=approval, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "queued")
+        record = gate.service.delivery_log[-1]
+        self.assertGreater(record.light_time_seconds, 0)
+        self.assertGreater(record.deliver_at, FAKE_EPOCH)
+
+
+if __name__ == "__main__":
+    unittest.main()

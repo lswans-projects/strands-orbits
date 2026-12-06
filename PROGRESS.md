@@ -80,7 +80,16 @@
 - Direct service access is denied. No real-satellite command path exists.
 - Full suite: 61 tests passed. `hatch run lint` passed (ruff, format, mypy).
 
+### Phase 7: sim realism
+
+- Ran the phase baseline first: 61 tests passed.
+- Wrote sim realism tests first. They failed on the missing communication model.
+- Added light-time, processing delay, seeded drops, contact windows, delivery queues, and queue expiry.
+- Unverified contact windows are not used. Queued commands expire at their expiry time.
+- `Simulation.step()` delivers due commands through the registered command service.
+- Full suite: 67 tests passed. `hatch run lint` passed (ruff, format, mypy).
+- Added `docs/eval-status.md` mapping every eval to local evidence and remaining deployment checks.
+
 ### Next
 
-- Phase 7: sim realism, light-time delay, processing delay, contact windows, dropped commands, and queue expiry.
-- No release claim is allowed.
+- Final review only: confirm docs, changelog fragments, and local checks. Do not claim release while Aurora, deployed network, IdP, and external Greenlight checks remain unverified.

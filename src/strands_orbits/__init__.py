@@ -27,6 +27,13 @@ from .command import (
     SatelliteManifest,
     SimulatedCommandService,
 )
+from .communication import (
+    SPEED_OF_LIGHT_KM_S,
+    CommunicationModel,
+    ContactWindow,
+    DeliveryRecord,
+    TransmissionDecision,
+)
 from .config import OrbitsConfig
 from .egress import EgressDenied, EgressGuard, FlowLogEntry
 from .errors import (
@@ -138,10 +145,13 @@ __all__ = [
     "CommandReceipt",
     "CommandResult",
     "CommandSpec",
+    "CommunicationModel",
     "ConfigError",
+    "ContactWindow",
     "Constellation",
     "DataTag",
     "DataToolError",
+    "DeliveryRecord",
     "EgressDenied",
     "EgressGuard",
     "EmergencyStop",
@@ -209,6 +219,7 @@ __all__ = [
     "StepTooLargeError",
     "StopClearDenied",
     "StoredFeed",
+    "SPEED_OF_LIGHT_KM_S",
     "TLE",
     "TLEAgeExceeded",
     "TLEError",
@@ -219,6 +230,7 @@ __all__ = [
     "ToolOutputFilter",
     "TransportRequest",
     "TransportResponse",
+    "TransmissionDecision",
     "USPersonClaimRequired",
     "ValidatedFeedStore",
     "__version__",
