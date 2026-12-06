@@ -67,7 +67,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     ),
     "E7": ((CommandGateTest, "test_e7_duplicate_command_executes_once"),),
     "E8": ((CommandGateTest, "test_e8_stale_command_is_dropped"),),
-    "E9": ((CommandGateTest, "test_e9_conflicting_maneuver_is_held_for_human"),),
+    "E9": (
+        (CommandGateTest, "test_e9_conflicting_maneuver_is_held_for_human"),
+        (SimRealismTest, "test_terminal_queued_command_releases_conflict"),
+    ),
     "E10": ((CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),),
     "E11": ((CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),),
     "F1": ((HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),),

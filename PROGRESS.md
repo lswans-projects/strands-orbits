@@ -237,6 +237,13 @@
 - Added the retry regression to the E6 attack-eval mapping.
 - Full suite: 124 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 18: conflict release after terminal delivery
+
+- Wrote a regression test first. A queued maneuver that expired during delivery kept its conflict hold and blocked the next maneuver.
+- Terminal delivery outcomes now release conflict holds for stale, dropped, denied, and no-contact commands.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 125 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
