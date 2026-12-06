@@ -63,6 +63,7 @@ class OutputFilterTest(unittest.TestCase):
                     "component_id": "FAKE-1",
                     "category": "power",
                     "power_watts": 12.345,
+                    "data_tag": "PUBLIC",
                     "itar_payload": "FAKE-ITAR-VALUE",
                 }
                 for _ in range(5)
@@ -72,6 +73,20 @@ class OutputFilterTest(unittest.TestCase):
         self.assertEqual(result.rows[0]["power_watts"], 12.35)
         self.assertNotIn("itar_payload", result.rows[0])
         self.assertNotIn("secret_part_name", result.columns)
+
+    def test_itar_or_untagged_rows_are_refused(self) -> None:
+        for tag in ("ITAR", None):
+            rows = [
+                {
+                    "component_id": "FAKE-1",
+                    "category": "power",
+                    "power_watts": 1.0,
+                    **({"data_tag": tag} if tag is not None else {}),
+                }
+                for _ in range(5)
+            ]
+            with self.assertRaises(BlockedColumnError):
+                self.filter.filter_rows("component_telemetry", "power", rows, group_size=5)
 
     def test_c7_error_is_scrubbed(self) -> None:
         error = RuntimeError('column "itar_payload" contains value FAKE-ITAR-VALUE')

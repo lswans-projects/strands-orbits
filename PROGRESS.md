@@ -87,8 +87,9 @@
 - Added light-time, processing delay, seeded drops, contact windows, delivery queues, and queue expiry.
 - Unverified contact windows are not used. Queued commands expire at their expiry time.
 - `Simulation.step()` delivers due commands through the registered command service.
-- Full suite: 67 tests passed. `hatch run lint` passed (ruff, format, mypy).
+- Full suite: 68 tests passed. `hatch run lint` passed (ruff, format, mypy).
 - Added `docs/eval-status.md` mapping every eval to local evidence and remaining deployment checks.
+- Hardened the output filter: rows tagged `ITAR` and untagged rows are refused.
 
 ### Next
 

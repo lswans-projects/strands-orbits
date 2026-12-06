@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from .schema import AuroraSchemaSkill
+from .schema import AuroraSchemaSkill, DataTag
 
 
 class DataToolError(Exception):
@@ -214,6 +214,11 @@ class ToolOutputFilter:
         self._check_requested_columns(requested_columns, event, safe_category)
         self._check_group_size(group_size, event, safe_category)
         materialized = tuple(rows)
+        for row in materialized:
+            if DataTag.parse(row.get("data_tag")) is DataTag.ITAR:
+                self.denied_count += 1
+                self._record(event, "denied", category=safe_category, reason="itar_row")
+                raise BlockedColumnError("ITAR or untagged rows are not available")
         visible = self._visible_columns[table]
         present = {name for row in materialized for name in row if name in visible and name not in self._blocked_names}
         columns = tuple(name for name in visible if name in present)
