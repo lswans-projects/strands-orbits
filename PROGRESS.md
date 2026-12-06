@@ -251,6 +251,13 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 126 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 20: immediate link-loss queue expiry
+
+- Wrote a regression test first. After link loss, the old queued command still blocked a retry until the next simulation step.
+- `_sync_link()` now expires the service queue when it first sees a new link generation.
+- Added the regression to the E6 attack-eval mapping.
+- Full suite: 127 tests and 22 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

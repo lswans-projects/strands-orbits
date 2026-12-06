@@ -190,6 +190,22 @@ class SimRealismTest(unittest.TestCase):
 
         self.assertEqual(result.status, "queued")
 
+    def test_link_loss_expires_queue_before_retry(self) -> None:
+        sim = self.make_sim(CommunicationModel(processing_delay_seconds=100))
+        gate = self.make_gate(sim)
+        command = self.command(expires_in=600)
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(command, approval=approval, now=FAKE_EPOCH).status, "queued")
+
+        sim.set_link_available(False)
+        sim.set_link_available(True)
+
+        retry = gate.submit(command, approval=approval, now=sim.time)
+        self.assertEqual(retry.status, "denied")
+        self.assertEqual(gate.service.pending_count, 0)
+        fresh = gate.approvals.approve(command, "alice", now=sim.time)
+        self.assertEqual(gate.submit(command, approval=fresh, now=sim.time).status, "queued")
+
     def test_unverified_contact_window_is_not_used(self) -> None:
         window = ContactWindow(
             satellite_id="FAKE-1",

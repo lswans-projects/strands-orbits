@@ -961,6 +961,12 @@ class CommandGate:
             if result.status == "held":
                 del self._results[command_id]
                 self._digests.pop(command_id, None)
+        if self.sim is not None:
+            try:
+                instant = self.sim.time
+            except RuntimeError:
+                instant = datetime.now(UTC)
+            self.service.expire_pending(instant)
         self._event("link_change", "denied", "approvals and queued maneuvers expired")
 
     def _sync_delivery(self) -> None:
