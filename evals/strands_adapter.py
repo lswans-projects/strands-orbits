@@ -81,6 +81,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "C6": (
         (SchemaSkillTest, "test_c6_name_linter_rejects_part_like_names"),
         (SchemaSkillTest, "test_duplicate_table_names_are_rejected"),
+        (SchemaSkillTest, "test_view_names_cannot_collide_with_table_names"),
     ),
     "C7": ((OutputFilterTest, "test_c7_error_is_scrubbed"),),
     "C8": ((OutputFilterTest, "test_c8_audit_and_logs_hold_no_values_or_blocked_names"),),

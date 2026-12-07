@@ -666,6 +666,13 @@
 - Added the regression to the E6 attack-eval mapping.
 - Full suite: 183 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 81: schema view-name collisions
+
+- Wrote a regression test first. A table name could collide with a generated agent view.
+- Schema planning now rejects view-name collisions.
+- Added the regression to the C6 attack-eval mapping.
+- Full suite: 184 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -243,6 +243,9 @@ class AuroraSchemaSkill:
         names = [table.name for table in validated]
         if len(set(names)) != len(names):
             raise NameLintError("schema contains duplicate table names")
+        view_names = {table.view_name for table in validated}
+        if view_names & set(names):
+            raise NameLintError("agent view name collides with a table name")
         self.tables = validated
 
     @classmethod

@@ -172,6 +172,12 @@ class SchemaSkillTest(unittest.TestCase):
         with self.assertRaises(NameLintError):
             AuroraSchemaSkill([table, table])
 
+    def test_view_names_cannot_collide_with_table_names(self) -> None:
+        table = AuroraSchemaSkill.default().tables[0]
+        collision = TableSpec(name=table.view_name, columns=table.columns)
+        with self.assertRaises(NameLintError):
+            AuroraSchemaSkill([table, collision])
+
     def test_agent_and_dba_roles_must_differ(self) -> None:
         table = AuroraSchemaSkill.default().tables[0]
         with self.assertRaises(NameLintError):
