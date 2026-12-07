@@ -151,6 +151,22 @@ class PassSearchTest(unittest.TestCase):
         self.assertGreaterEqual(len(result.passes), 1)
         self.assertGreater(result.passes[0].max_elevation_deg, 10)
 
+    def test_pass_search_refuses_excessive_sample_counts(self) -> None:
+        sim = Simulation(backend="sgp4")
+        sat = sim.add_satellite("FAKE-1", fake_tle())
+        station = GroundStation("FAKE-GROUND", latitude_deg=0.0, longitude_deg=0.0)
+        start = FAKE_EPOCH + timedelta(hours=5, minutes=50)
+
+        with self.assertRaises(ValueError):
+            sim.find_passes(
+                sat,
+                station,
+                start,
+                start + timedelta(hours=1),
+                step_seconds=1.0,
+                max_samples=10,
+            )
+
     def test_elevation_mask_is_applied(self) -> None:
         sim = Simulation(backend="sgp4")
         sat = sim.add_satellite("FAKE-1", fake_tle())

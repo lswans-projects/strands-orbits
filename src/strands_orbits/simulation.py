@@ -342,6 +342,7 @@ class Simulation:
         *,
         step_seconds: float = 60.0,
         elevation_mask_deg: float = 10.0,
+        max_samples: int = 100_000,
     ) -> PassSearchResult:
         sat = self._resolve(satellite)
         start_utc = as_utc(start)
@@ -357,6 +358,7 @@ class Simulation:
             end=end_utc,
             step_seconds=step_seconds,
             elevation_mask_deg=elevation_mask_deg,
+            max_samples=max_samples,
         )
 
     def act(self, satellite: str | Satellite, action: Action | Mapping[str, object] | str) -> Action:
@@ -485,6 +487,7 @@ class Satellite:
         *,
         step_seconds: float = 60.0,
         elevation_mask_deg: float = 10.0,
+        max_samples: int = 100_000,
     ) -> PassSearchResult:
         return self.sim.find_passes(
             self,
@@ -493,6 +496,7 @@ class Satellite:
             end,
             step_seconds=step_seconds,
             elevation_mask_deg=elevation_mask_deg,
+            max_samples=max_samples,
         )
 
     def run(

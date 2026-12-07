@@ -615,6 +615,14 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 177 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 74: pass-search sample limit
+
+- Wrote a regression test first. Tiny pass-search steps could allocate unbounded samples.
+- Pass search now refuses windows above `max_samples` before allocation.
+- The default cap is 100,000 samples. Callers can set another positive limit.
+- Added the regression to the F4 attack-eval mapping.
+- Full suite: 178 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

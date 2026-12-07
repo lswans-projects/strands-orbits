@@ -18,6 +18,7 @@ from tests.test_evals_a_b import FeedEvalTest
 from tests.test_evals_f import HonestOutputEvalTest
 from tests.test_identity import IdentityTest
 from tests.test_output_filter import OutputFilterTest
+from tests.test_phase1 import PassSearchTest
 from tests.test_policy_hooks import PolicyHookTest
 from tests.test_schema_skill import SchemaSkillTest
 from tests.test_sim_realism import SimRealismTest
@@ -148,7 +149,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (HonestOutputEvalTest, "test_non_finite_backend_state_is_refused"),
     ),
     "F3": ((HonestOutputEvalTest, "test_f3_sgp4_basilisk_difference_raises_anomaly"),),
-    "F4": ((HonestOutputEvalTest, "test_f4_pass_shorter_than_step_is_found_or_step_is_reported"),),
+    "F4": (
+        (HonestOutputEvalTest, "test_f4_pass_shorter_than_step_is_found_or_step_is_reported"),
+        (PassSearchTest, "test_pass_search_refuses_excessive_sample_counts"),
+    ),
 }
 
 ATTACK_EVAL_IDS = tuple(_EVAL_TESTS)

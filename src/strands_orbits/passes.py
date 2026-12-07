@@ -51,6 +51,7 @@ def find_passes(
     end: datetime,
     step_seconds: float = 60.0,
     elevation_mask_deg: float = 10.0,
+    max_samples: int = 100_000,
 ) -> PassSearchResult:
     """Find passes without trusting a coarse caller-supplied step.
 
@@ -67,11 +68,18 @@ def find_passes(
         raise ValueError("pass-search step must be finite and greater than zero")
     if not -90.0 <= elevation_mask_deg <= 90.0:
         raise ValueError("elevation mask must be between -90 and 90 degrees")
+    if isinstance(max_samples, bool) or not isinstance(max_samples, int) or max_samples < 1:
+        raise ValueError("max_samples must be a positive integer")
 
     safe_step = max(1.0, tle.period_seconds / 720.0)
     step_too_large = step_seconds > safe_step
     effective_step = min(step_seconds, safe_step) / 2.0
     sample_count = max(1, math.ceil((end_utc - start_utc).total_seconds() / effective_step))
+    if sample_count > max_samples:
+        raise ValueError(
+            f"pass-search needs {sample_count} samples, over the {max_samples}-sample limit; "
+            "use a shorter window or a larger step"
+        )
     times = [start_utc + (end_utc - start_utc) * index / sample_count for index in range(sample_count + 1)]
     elevations = [elevation_deg(_propagate(backend, tle, when), station, when) for when in times]
 
