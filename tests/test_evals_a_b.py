@@ -186,6 +186,13 @@ class FeedEvalTest(unittest.TestCase):
         self.assertEqual(guard.flow_log[-1].action, "DROP")
         self.assertEqual(guard.flow_log[-1].host, "-")
 
+    def test_b4_flow_log_sanitizes_control_characters(self) -> None:
+        guard = EgressGuard()
+        with self.assertRaises(EgressDenied):
+            guard.send("POST\nINJECT", "https://unlisted.example/upload", data=b"payload")
+        self.assertNotIn("\n", guard.flow_log[-1].method)
+        self.assertNotIn("\r", guard.flow_log[-1].method)
+
     def test_port_zero_is_not_treated_as_default(self) -> None:
         registry = SourceRegistry([SourceSpec(host="feed.test")])
         transport = FakeTransport([TransportResponse(status=200, headers={}, body=b"")])

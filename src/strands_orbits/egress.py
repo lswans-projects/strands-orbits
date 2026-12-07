@@ -18,6 +18,13 @@ class EgressDenied(Exception):
     """An outbound request is not allowed."""
 
 
+def _log_text(value: object) -> str:
+    if not isinstance(value, str):
+        return "-"
+    cleaned = "".join(char for char in value if ord(char) >= 32 and ord(char) != 127)
+    return cleaned or "-"
+
+
 @dataclass(frozen=True)
 class FlowLogEntry:
     timestamp: datetime
@@ -53,14 +60,16 @@ class EgressGuard:
         *,
         data: bytes | None = None,
     ) -> FlowLogEntry:
+        raw_method = method.upper() if isinstance(method, str) else "-"
+        log_method = _log_text(raw_method)
         try:
             parsed = urlsplit(url)
         except ValueError:
-            self._record("DROP", method.upper(), "-", "invalid URL")
+            self._record("DROP", log_method, "-", "invalid URL")
             raise EgressDenied("destination is not allowlisted") from None
-        host = parsed.hostname or "-"
-        if method.upper() != "GET" or data is not None:
-            self._record("DROP", method.upper(), host, "only allowlisted GET feeds are permitted")
+        host = _log_text(parsed.hostname or "-")
+        if raw_method != "GET" or data is not None:
+            self._record("DROP", log_method, host, "only allowlisted GET feeds are permitted")
             raise EgressDenied("only allowlisted GET feeds are permitted")
         try:
             port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
@@ -72,7 +81,7 @@ class EgressGuard:
                 format="tle",
             )
         except Exception as exc:
-            self._record("DROP", method.upper(), host, "destination is not allowlisted")
+            self._record("DROP", log_method, host, "destination is not allowlisted")
             raise EgressDenied("destination is not allowlisted") from exc
-        self._record("ALLOW", method.upper(), host, "allowlisted feed GET")
+        self._record("ALLOW", log_method, host, "allowlisted feed GET")
         return self.flow_log[-1]
