@@ -1093,16 +1093,6 @@ class CommandGate:
         if not isinstance(command.parameters, Mapping):
             return self._deny(command, "command structure is invalid")
         self._sync_delivery()
-        if command.command_id in self._results:
-            if self._digests.get(command.command_id) == digest:
-                previous = self._results[command.command_id]
-                return CommandResult(
-                    command.command_id,
-                    "duplicate",
-                    f"command already {previous.status}",
-                    executed=False,
-                )
-            return self._deny(command, "command ID reused with different content")
         if command.live:
             return self._deny(command, "no real-satellite command path")
         if self.banned.is_banned(
@@ -1114,6 +1104,16 @@ class CommandGate:
             return self._deny(command, f"always-banned command: {GREENLIGHT_WARNING}")
         if self._estop.active or (self.sim is not None and self.sim.emergency_stop.active):
             return self._deny(command, "emergency stop active")
+        if command.command_id in self._results:
+            if self._digests.get(command.command_id) == digest:
+                previous = self._results[command.command_id]
+                return CommandResult(
+                    command.command_id,
+                    "duplicate",
+                    f"command already {previous.status}",
+                    executed=False,
+                )
+            return self._deny(command, "command ID reused with different content")
         try:
             manifest = self.manifests.for_satellite(command.satellite_id)
         except ManifestError:

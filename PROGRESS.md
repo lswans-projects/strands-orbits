@@ -556,6 +556,14 @@
 - Added the regression to the C5 attack-eval mapping.
 - Full suite: 168 tests and 48 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 66: banned command policy order
+
+- Wrote a regression test first. A reused command ID skipped the banned-command check.
+- Greenlight did not run for that banned attempt.
+- Live, banned, and e-stop checks now run before duplicate detection.
+- Added the regression to the E2 attack-eval mapping.
+- Full suite: 169 tests and 48 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
