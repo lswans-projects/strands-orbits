@@ -343,7 +343,7 @@ class ApprovalAuthority:
             raise PermissionError("a named human must approve")
         if human_id.strip().lower() in {"agent", "bot", "system", "auto", "autonomous"}:
             raise PermissionError("an agent cannot approve")
-        if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
+        if isinstance(ttl_seconds, bool) or not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
             raise ValueError("approval ttl must be finite and greater than zero")
         instant = _utc(now or datetime.now(UTC))
         expires = instant + timedelta(seconds=ttl_seconds)

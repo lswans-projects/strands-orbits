@@ -460,6 +460,11 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_boolean_approval_ttl_is_refused(self) -> None:
+        command = self.command()
+        with self.assertRaises(ValueError):
+            self.gate.approvals.approve(command, "alice", now=FAKE_EPOCH, ttl_seconds=True)
+
     def test_expired_held_approval_can_be_retried(self) -> None:
         first = self.command(command_id="conflict-1")
         second = self.command(command_id="conflict-2")
