@@ -1259,7 +1259,10 @@ class CommandGate:
             self._digests[command_id] = digest
             self._log(command, "denied", result.reason)
             return result
-        spec = self.manifests.for_satellite(command.satellite_id).command(command.kind)
+        try:
+            spec = self.manifests.for_satellite(command.satellite_id).command(command.kind)
+        except ManifestError:
+            return self._deny(command, "satellite manifest unavailable")
         if spec is None or spec.conflict_key is None:
             return self._deny(command, "held command is no longer valid")
         if (

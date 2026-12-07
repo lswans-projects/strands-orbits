@@ -694,6 +694,13 @@
 - Added the regression to the E11 attack-eval mapping.
 - Full suite: 187 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 85: missing-manifest conflict resolution
+
+- Wrote a regression test first. A held command leaked `ManifestError` after registry changes.
+- `resolve_conflict()` now denies when the manifest is unavailable.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 188 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
