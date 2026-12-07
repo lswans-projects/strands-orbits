@@ -527,6 +527,13 @@
 - Added the regression to the E10 attack-eval mapping.
 - Full suite: 163 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 62: submit service errors
+
+- Wrote a regression test first. A communication failure during `submit()` leaked an exception.
+- `submit()` now returns `denied` when the command service raises unexpectedly.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 164 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

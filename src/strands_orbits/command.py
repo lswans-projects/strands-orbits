@@ -1162,6 +1162,8 @@ class CommandGate:
             return result
         except PermissionError:
             return self._deny(command, "command service refused")
+        except Exception:
+            return self._deny(command, "command service error")
         if result.status in {"executed", "queued"} and spec.conflict_key:
             self._conflicts[spec.conflict_key] = command.command_id
         if result.status in {"executed", "queued", "held"}:
