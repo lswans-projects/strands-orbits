@@ -1025,17 +1025,23 @@ class CommandGate:
                 if not isinstance(value, (tuple, list)) or len(value) != 3:
                     return "parameter value is invalid"
                 for component in value:
-                    if (
-                        isinstance(component, bool)
-                        or not isinstance(component, (int, float))
-                        or not math.isfinite(float(component))
-                    ):
+                    if isinstance(component, bool) or not isinstance(component, (int, float)):
+                        return "parameter value is invalid"
+                    try:
+                        component_value = float(component)
+                    except (OverflowError, TypeError, ValueError):
+                        return "parameter value is invalid"
+                    if not math.isfinite(component_value):
                         return "parameter value is invalid"
             if name in spec.parameter_limits:
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
                     return "parameter value is invalid"
                 low, high = spec.parameter_limits[name]
-                if not math.isfinite(float(value)) or not low <= float(value) <= high:
+                try:
+                    numeric = float(value)
+                except (OverflowError, TypeError, ValueError):
+                    return "parameter value is outside its limit"
+                if not math.isfinite(numeric) or not low <= numeric <= high:
                     return "parameter value is outside its limit"
         return None
 

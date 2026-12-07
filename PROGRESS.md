@@ -534,6 +534,13 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 164 tests and 35 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 63: huge numeric parameters
+
+- Wrote a regression test first. A huge integer parameter raised `OverflowError` during gate validation.
+- `submit()` now denies oversized maneuver values as invalid parameters.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 165 tests and 37 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

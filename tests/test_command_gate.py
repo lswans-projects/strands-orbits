@@ -266,6 +266,20 @@ class CommandGateTest(unittest.TestCase):
         self.assertIn("required", result.reason.lower())
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_huge_numeric_parameters_fail_closed(self) -> None:
+        huge = 10**1000
+        cases = (
+            {"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": huge},
+            {"target_position_km": (huge, 0.0, 0.0), "delta_v_m_s": 1.0},
+        )
+        for parameters in cases:
+            with self.subTest(parameters=parameters):
+                command = self.command(parameters=parameters)
+                result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
+                self.assertEqual(result.status, "denied")
+                self.assertIn("parameter", result.reason.lower())
+                self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_malformed_approval_object_is_denied(self) -> None:
         command = self.command()
         result = self.gate.submit(command, approval={"approval_id": "x"}, now=FAKE_EPOCH)  # type: ignore[arg-type]
