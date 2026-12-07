@@ -765,6 +765,13 @@
 - Added the regression to the C5 attack-eval mapping.
 - Full suite: 198 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 95: link availability type
+
+- Wrote a regression test first. A truthy string changed link state.
+- `set_link_available()` now requires a boolean.
+- Added the regression to the E6 attack-eval mapping.
+- Full suite: 199 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

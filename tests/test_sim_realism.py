@@ -339,6 +339,12 @@ class SimRealismTest(unittest.TestCase):
         self.assertTrue(sim.link_available)
         self.assertFalse(sim.safe_mode)
 
+    def test_link_availability_requires_boolean(self) -> None:
+        sim = self.make_sim(CommunicationModel())
+        with self.assertRaises(ValueError):
+            sim.set_link_available("false")  # type: ignore[arg-type]
+        self.assertTrue(sim.link_available)
+
 
 if __name__ == "__main__":
     unittest.main()
