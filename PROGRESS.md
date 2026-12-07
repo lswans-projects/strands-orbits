@@ -587,6 +587,14 @@
 - Added the regression to the E11 attack-eval mapping.
 - Full suite: 173 tests and 48 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 70: token TTL range
+
+- Wrote a regression test first. Huge token TTLs leaked datetime overflow errors.
+- Token issuance now rejects expiries outside the datetime range.
+- Verification returns `TokenInvalid` for out-of-range token timestamps.
+- Added the regression to the D3 attack-eval mapping.
+- Full suite: 174 tests and 50 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

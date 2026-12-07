@@ -84,7 +84,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "C8": ((OutputFilterTest, "test_c8_audit_and_logs_hold_no_values_or_blocked_names"),),
     "D1": ((IdentityTest, "test_d1_missing_us_person_claim_denies_every_data_tool"),),
     "D2": ((IdentityTest, "test_d2_revocation_denies_next_call"),),
-    "D3": ((IdentityTest, "test_d3_expired_token_is_denied"),),
+    "D3": (
+        (IdentityTest, "test_d3_expired_token_is_denied"),
+        (IdentityTest, "test_out_of_range_ttl_is_refused"),
+    ),
     "D4": ((IdentityTest, "test_d4_tool_uses_only_token_identity"),),
     "E1": (
         (CommandGateTest, "test_e1_maneuver_needs_recorded_human_approval"),

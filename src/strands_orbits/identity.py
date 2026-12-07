@@ -101,11 +101,17 @@ class TokenSigner:
             raise ValueError("us_person must be a boolean")
         if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be finite and greater than zero")
+        issued_timestamp = int(instant.timestamp())
+        expires_timestamp = int(instant.timestamp() + ttl_seconds)
+        try:
+            datetime.fromtimestamp(expires_timestamp, UTC)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ValueError("ttl_seconds is outside the supported range") from exc
         claims = {
             "sub": subject,
             "us_person": us_person,
-            "iat": int(instant.timestamp()),
-            "exp": int(instant.timestamp() + ttl_seconds),
+            "iat": issued_timestamp,
+            "exp": expires_timestamp,
             "jti": token_id or uuid.uuid4().hex,
             "iss": self.issuer,
         }
@@ -147,11 +153,16 @@ class TokenSigner:
             raise TokenExpired("token has expired")
         if issued_at > instant.timestamp() + 60:
             raise TokenInvalid("token issue time is in the future")
+        try:
+            issued_datetime = datetime.fromtimestamp(issued_at, UTC)
+            expires_datetime = datetime.fromtimestamp(expires_at, UTC)
+        except (OverflowError, OSError, ValueError):
+            raise TokenInvalid("token timestamps are outside the supported range") from None
         return IdentityClaims(
             subject=subject,
             us_person=raw.get("us_person") is True,
-            issued_at=datetime.fromtimestamp(issued_at, UTC),
-            expires_at=datetime.fromtimestamp(expires_at, UTC),
+            issued_at=issued_datetime,
+            expires_at=expires_datetime,
             token_id=token_id,
             issuer=self.issuer,
         )
