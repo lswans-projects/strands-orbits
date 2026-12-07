@@ -363,6 +363,10 @@ class CommandGateTest(unittest.TestCase):
             with self.subTest(field=field_name), self.assertRaises(ValueError):
                 self.command(**{field_name: "bad\nvalue"})
 
+    def test_command_parameter_values_reject_control_characters(self) -> None:
+        with self.assertRaises(ValueError):
+            self.command("point_payload", parameters={"target": "bad\nvalue"})
+
     def test_corrupted_command_fails_closed_at_gate(self) -> None:
         command = self.command("ping")
         object.__setattr__(command, "parameters", None)
@@ -409,10 +413,8 @@ class CommandGateTest(unittest.TestCase):
             def __getitem__(self, index: int) -> object:
                 raise RuntimeError("parameter iteration failed")
 
-        command = self.command("ping", parameters={"x": BadSequence()})
-        result = self.gate.submit(command, now=FAKE_EPOCH)
-        self.assertEqual(result.status, "denied")
-        self.assertEqual(self.gate.service.execution_count, 0)
+        with self.assertRaises(ValueError):
+            self.command("ping", parameters={"x": BadSequence()})
 
     def test_unstringable_parameter_fails_closed(self) -> None:
         class BadValue:

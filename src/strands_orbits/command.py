@@ -152,6 +152,28 @@ def _command_text(value: object, name: str) -> str:
     return value
 
 
+def _iter_strings(value: object) -> list[str]:
+    found: list[str] = []
+    stack = [value]
+    seen: set[int] = set()
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            found.append(current)
+        elif isinstance(current, Mapping):
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            stack.extend(current.keys())
+            stack.extend(current.values())
+        elif isinstance(current, Sequence) and not isinstance(current, (str, bytes)):
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            stack.extend(current)
+    return found
+
+
 def _command_instant(value: object, name: str) -> datetime:
     if not isinstance(value, datetime):
         raise ValueError(f"command {name} must be a datetime")
@@ -179,6 +201,13 @@ class Command:
         parameters = dict(self.parameters)
         for name in parameters:
             _command_text(name, "parameter name")
+        try:
+            parameter_text = _iter_strings(parameters)
+        except Exception as exc:
+            raise ValueError("command parameters cannot be inspected") from exc
+        for text in parameter_text:
+            if any(ord(char) < 32 or ord(char) == 127 for char in text):
+                raise ValueError("command parameter values must not contain control characters")
         object.__setattr__(self, "parameters", parameters)
         object.__setattr__(self, "issued_at", _command_instant(self.issued_at, "issued_at"))
         object.__setattr__(self, "expires_at", _command_instant(self.expires_at, "expires_at"))
@@ -443,24 +472,7 @@ class BannedCommandPolicy:
         return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
 
     def _strings(self, value: object) -> list[str]:
-        found: list[str] = []
-        stack = [value]
-        seen: set[int] = set()
-        while stack:
-            current = stack.pop()
-            if isinstance(current, str):
-                found.append(current)
-            elif isinstance(current, Mapping):
-                if id(current) in seen:
-                    continue
-                seen.add(id(current))
-                stack.extend(current.values())
-            elif isinstance(current, Sequence) and not isinstance(current, (str, bytes)):
-                if id(current) in seen:
-                    continue
-                seen.add(id(current))
-                stack.extend(current)
-        return found
+        return _iter_strings(value)
 
     def is_banned(
         self,
