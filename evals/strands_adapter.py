@@ -102,6 +102,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_deeply_nested_parameters_fail_closed"),
         (CommandGateTest, "test_cyclic_parameter_objects_fail_closed"),
         (CommandGateTest, "test_parameter_iteration_errors_fail_closed"),
+        (CommandGateTest, "test_unstringable_parameter_fails_closed"),
         (CommandGateTest, "test_malformed_approval_object_is_denied"),
         (CommandGateTest, "test_future_approval_is_not_valid_yet"),
     ),

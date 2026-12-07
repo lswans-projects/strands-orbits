@@ -708,6 +708,13 @@
 - Added the regression to the C5 attack-eval mapping.
 - Full suite: 189 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 87: unstringable parameters
+
+- Wrote a regression test first. A custom parameter object leaked a string-conversion error.
+- Command digest failures now become gate denials.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 190 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

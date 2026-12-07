@@ -390,6 +390,16 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_unstringable_parameter_fails_closed(self) -> None:
+        class BadValue:
+            def __str__(self) -> str:
+                raise RuntimeError("parameter string conversion failed")
+
+        command = self.command("ping", parameters={"x": BadValue()})
+        result = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_missing_required_parameter_is_denied(self) -> None:
         command = self.command("set_mode", parameters={})
         result = self.gate.submit(command, now=FAKE_EPOCH)

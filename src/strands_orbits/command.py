@@ -195,7 +195,7 @@ class Command:
                 "requested_by": self.requested_by,
             }
             encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
-        except (AttributeError, TypeError, ValueError, RecursionError) as exc:
+        except Exception as exc:
             raise ValueError("command content is invalid") from exc
         return hashlib.sha256(encoded).hexdigest()
 
