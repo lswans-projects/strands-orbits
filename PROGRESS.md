@@ -623,6 +623,14 @@
 - Added the regression to the F4 attack-eval mapping.
 - Full suite: 178 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 75: safe-mode command state
+
+- Extended the safe-mode entry test first. The command executed without changing simulation state.
+- The command service now engages safe mode for safe-mode entry commands and aliases.
+- The service never leaves safe mode.
+- Added the regression to the E2 attack-eval mapping.
+- Full suite: 178 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

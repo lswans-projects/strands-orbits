@@ -730,6 +730,16 @@ class SimulatedCommandService:
         )
         return CommandResult(command.command_id, status, reason, False)
 
+    def _apply_command_state(self, command: Command) -> None:
+        if self.sim is None:
+            return
+        if command.kind == "safe_mode" and command.parameters.get("enabled") is True:
+            self.sim.safe_mode = True
+        elif command.kind == "set_mode":
+            mode = command.parameters.get("mode")
+            if isinstance(mode, str) and BannedCommandPolicy._normalize(mode) in _SAFE_MODE_NAMES:
+                self.sim.safe_mode = True
+
     def _deliver(
         self,
         command: Command,
@@ -806,6 +816,7 @@ class SimulatedCommandService:
                 processing_delay,
                 contact_verified,
             )
+        self._apply_command_state(command)
         self.executions.append(command)
         record = self._append_record(
             command,

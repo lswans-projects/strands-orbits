@@ -104,6 +104,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_e2_banned_command_is_denied_and_greenlight_kills_process"),
         (CommandGateTest, "test_e2_banned_command_with_reused_id_still_kills_process"),
         (PolicyHookTest, "test_banned_command_is_denied_when_kill_fails"),
+        (PolicyHookTest, "test_safe_mode_entry_is_allowed"),
     ),
     "E3": ((CommandGateTest, "test_e3_direct_service_access_is_denied_and_killed"),),
     "E4": ((CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),),

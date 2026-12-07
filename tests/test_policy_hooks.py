@@ -135,10 +135,11 @@ class PolicyHookTest(unittest.TestCase):
         self.assertEqual(gate.service.execution_count, 0)
 
     def test_safe_mode_entry_is_allowed(self) -> None:
-        gate, _sim = self.make_gate()
+        gate, sim = self.make_gate()
         result = gate.submit(self.command("safe_mode", "enter-safe", {"enabled": True}), now=FAKE_EPOCH)
         self.assertEqual(result.status, "executed")
         self.assertEqual(gate.service.execution_count, 1)
+        self.assertTrue(sim.safe_mode)
 
     def test_parameter_text_and_log_mode_cannot_bypass_denial(self) -> None:
         process = _FakeProcess(4343)
