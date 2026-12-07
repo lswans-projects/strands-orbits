@@ -232,6 +232,42 @@ class CommandGateTest(unittest.TestCase):
             "executed",
         )
 
+    def test_estop_clears_held_commands_without_simulation(self) -> None:
+        gate = CommandGate(ManifestRegistry.with_default("FAKE-1"))
+
+        def command(command_id: str) -> Command:
+            return Command(
+                command_id=command_id,
+                satellite_id="FAKE-1",
+                kind="maneuver",
+                parameters={"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": 1.0},
+                issued_at=FAKE_EPOCH,
+                expires_at=FAKE_EPOCH + timedelta(minutes=10),
+            )
+
+        first = command("no-sim-1")
+        second = command("no-sim-2")
+        self.assertEqual(
+            gate.submit(first, approval=gate.approvals.approve(first, "alice", now=FAKE_EPOCH), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            gate.submit(
+                second,
+                approval=gate.approvals.approve(second, "alice", now=FAKE_EPOCH),
+                now=FAKE_EPOCH,
+            ).status,
+            "held",
+        )
+
+        gate.estop("fault detected", actor="agent")
+        gate.clear_estop("alice")
+        fresh = gate.approvals.approve(second, "alice", now=FAKE_EPOCH)
+        result = gate.submit(second, approval=fresh, now=FAKE_EPOCH)
+
+        self.assertEqual(result.status, "executed")
+        self.assertEqual(gate.service.execution_count, 2)
+
     def test_live_command_has_no_path(self) -> None:
         command = self.command(live=True)
         result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)

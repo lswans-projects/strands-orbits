@@ -976,18 +976,21 @@ class CommandGate:
         self._log(command, "denied", reason, volume_name)
         return CommandResult(command.command_id, "denied", reason, False, volume_name)
 
-    def _sync_link(self) -> None:
-        generation = getattr(self.sim, "link_generation", 0) if self.sim is not None else self._link_generation
-        if generation == self._link_generation:
-            return
-        self._link_generation = generation
-        self.approvals.invalidate_all()
+    def _clear_held_state(self) -> None:
         self._held.clear()
         self._conflicts.clear()
         for command_id, result in list(self._results.items()):
             if result.status == "held":
                 del self._results[command_id]
                 self._digests.pop(command_id, None)
+
+    def _sync_link(self) -> None:
+        generation = getattr(self.sim, "link_generation", 0) if self.sim is not None else self._link_generation
+        if generation == self._link_generation:
+            return
+        self._link_generation = generation
+        self.approvals.invalidate_all()
+        self._clear_held_state()
         if self.sim is not None:
             try:
                 instant = self.sim.time
@@ -1258,8 +1261,7 @@ class CommandGate:
         if self.sim is not None:
             self.sim.estop(reason, actor=actor)
         self.approvals.invalidate_all()
-        self._held.clear()
-        self._conflicts.clear()
+        self._clear_held_state()
         self._event("estop", "denied", reason)
 
     def clear_estop(self, human_name: str) -> None:

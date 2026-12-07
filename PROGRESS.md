@@ -579,6 +579,14 @@
 - Added the regressions to the E11 attack-eval mapping.
 - Full suite: 172 tests and 48 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 69: e-stop held-command cleanup
+
+- Wrote a regression test first. A no-simulation e-stop left a held command stuck.
+- Clearing the e-stop did not remove the held result.
+- `estop()` now clears held results and digests through the shared cleanup path.
+- Added the regression to the E11 attack-eval mapping.
+- Full suite: 173 tests and 48 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
