@@ -95,6 +95,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (SimRealismTest, "test_queued_command_mutation_after_approval_is_denied"),
         (CommandGateTest, "test_missing_required_parameter_is_denied"),
         (CommandGateTest, "test_huge_numeric_parameters_fail_closed"),
+        (CommandGateTest, "test_deeply_nested_parameters_fail_closed"),
         (CommandGateTest, "test_malformed_approval_object_is_denied"),
         (CommandGateTest, "test_future_approval_is_not_valid_yet"),
     ),

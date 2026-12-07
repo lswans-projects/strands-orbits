@@ -440,13 +440,17 @@ class BannedCommandPolicy:
         return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
 
     def _strings(self, value: object) -> list[str]:
-        if isinstance(value, str):
-            return [value]
-        if isinstance(value, Mapping):
-            return [item for child in value.values() for item in self._strings(child)]
-        if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-            return [item for child in value for item in self._strings(child)]
-        return []
+        found: list[str] = []
+        stack = [value]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, str):
+                found.append(current)
+            elif isinstance(current, Mapping):
+                stack.extend(current.values())
+            elif isinstance(current, Sequence) and not isinstance(current, (str, bytes)):
+                stack.extend(current)
+        return found
 
     def is_banned(
         self,

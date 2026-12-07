@@ -608,6 +608,13 @@
 - Added the regression to the B5 attack-eval mapping.
 - Full suite: 176 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 73: deep parameter nesting
+
+- Wrote a regression test first. Deep parameter nesting crashed the banned-command scan.
+- The scan is now iterative, so the gate returns a denial.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 177 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -310,6 +310,15 @@ class CommandGateTest(unittest.TestCase):
         self.assertIn("structure", result.reason)
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_deeply_nested_parameters_fail_closed(self) -> None:
+        value: object = "x"
+        for _ in range(1000):
+            value = [value]
+        command = self.command("ping", parameters={"x": value})
+        result = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_missing_required_parameter_is_denied(self) -> None:
         command = self.command("set_mode", parameters={})
         result = self.gate.submit(command, now=FAKE_EPOCH)
