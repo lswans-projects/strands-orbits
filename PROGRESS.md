@@ -601,6 +601,13 @@
 - Store reads now require the integer `1`.
 - Full suite: 175 tests and 53 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 72: IMDS token TTL type
+
+- Wrote a regression test first. IMDSv2 token TTL accepted booleans and floats.
+- The TTL now must be an integer before any transport call.
+- Added the regression to the B5 attack-eval mapping.
+- Full suite: 176 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

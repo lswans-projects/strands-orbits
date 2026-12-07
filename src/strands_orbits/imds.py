@@ -35,7 +35,7 @@ class IMDSv2Client:
         self.transport = transport
 
     def get_token(self, *, ttl_seconds: int = 60) -> str:
-        if not 1 <= ttl_seconds <= 21600:
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= 21600:
             raise ValueError("IMDSv2 token TTL must be between 1 and 21600 seconds")
         request = IMDSv2Request(
             method="PUT",

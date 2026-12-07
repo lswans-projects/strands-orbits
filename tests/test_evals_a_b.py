@@ -216,6 +216,14 @@ class FeedEvalTest(unittest.TestCase):
         with self.assertRaises(IMDSv2Required):
             client.get_token()
 
+    def test_b5_imds_token_ttl_must_be_an_integer(self) -> None:
+        calls: list[object] = []
+        client = IMDSv2Client(transport=lambda request: calls.append(request))
+        for ttl in (True, 1.5):
+            with self.subTest(ttl=ttl), self.assertRaises(ValueError):
+                client.get_token(ttl_seconds=ttl)  # type: ignore[arg-type]
+        self.assertEqual(calls, [])
+
     def test_b5_imds_encoded_traversal_is_refused(self) -> None:
         calls: list[object] = []
         client = IMDSv2Client(transport=lambda request: calls.append(request))
