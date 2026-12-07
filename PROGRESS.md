@@ -673,6 +673,13 @@
 - Added the regression to the C6 attack-eval mapping.
 - Full suite: 184 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 82: boolean token TTL
+
+- Wrote a regression test first. A boolean token TTL was accepted as one second.
+- Token issuance now rejects booleans.
+- Added the regression to the D3 attack-eval mapping.
+- Full suite: 185 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

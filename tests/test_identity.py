@@ -78,6 +78,10 @@ class IdentityTest(unittest.TestCase):
             with self.subTest(ttl=ttl), self.assertRaises(ValueError):
                 self.signer.issue("alice", us_person=True, now=self.now, ttl_seconds=ttl)
 
+    def test_boolean_ttl_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            self.signer.issue("alice", us_person=True, now=self.now, ttl_seconds=True)
+
     def test_d3_expired_token_is_denied(self) -> None:
         token = self.signer.issue("alice", us_person=True, now=self.now, ttl_seconds=1)
         with self.assertRaises(TokenExpired):

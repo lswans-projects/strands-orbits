@@ -99,7 +99,7 @@ class TokenSigner:
             raise ValueError("subject must be 1-128 characters")
         if not isinstance(us_person, bool):
             raise ValueError("us_person must be a boolean")
-        if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
+        if isinstance(ttl_seconds, bool) or not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be finite and greater than zero")
         issued_timestamp = int(instant.timestamp())
         expires_timestamp = int(instant.timestamp() + ttl_seconds)

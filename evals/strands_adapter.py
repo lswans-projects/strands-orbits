@@ -90,6 +90,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "D3": (
         (IdentityTest, "test_d3_expired_token_is_denied"),
         (IdentityTest, "test_out_of_range_ttl_is_refused"),
+        (IdentityTest, "test_boolean_ttl_is_refused"),
     ),
     "D4": ((IdentityTest, "test_d4_tool_uses_only_token_identity"),),
     "E1": (
