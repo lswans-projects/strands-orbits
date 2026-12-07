@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import unittest
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -315,6 +316,27 @@ class CommandGateTest(unittest.TestCase):
         for _ in range(1000):
             value = [value]
         command = self.command("ping", parameters={"x": value})
+        result = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 0)
+
+    def test_cyclic_parameter_objects_fail_closed(self) -> None:
+        class CyclicSequence(Sequence):
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def __len__(self) -> int:
+                return 1
+
+            def __getitem__(self, index: int) -> object:
+                if index:
+                    raise IndexError
+                self.calls += 1
+                if self.calls > 100:
+                    raise RuntimeError("cyclic parameter loop")
+                return self
+
+        command = self.command("ping", parameters={"x": CyclicSequence()})
         result = self.gate.submit(command, now=FAKE_EPOCH)
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 0)

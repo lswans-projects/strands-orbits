@@ -631,6 +631,13 @@
 - Added the regression to the E2 attack-eval mapping.
 - Full suite: 178 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 76: cyclic parameter objects
+
+- Wrote a regression test first. A cyclic sequence looped the banned-command scan.
+- The scan now skips containers it has already visited.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 179 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

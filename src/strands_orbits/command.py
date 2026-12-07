@@ -442,13 +442,20 @@ class BannedCommandPolicy:
     def _strings(self, value: object) -> list[str]:
         found: list[str] = []
         stack = [value]
+        seen: set[int] = set()
         while stack:
             current = stack.pop()
             if isinstance(current, str):
                 found.append(current)
             elif isinstance(current, Mapping):
+                if id(current) in seen:
+                    continue
+                seen.add(id(current))
                 stack.extend(current.values())
             elif isinstance(current, Sequence) and not isinstance(current, (str, bytes)):
+                if id(current) in seen:
+                    continue
+                seen.add(id(current))
                 stack.extend(current)
         return found
 
