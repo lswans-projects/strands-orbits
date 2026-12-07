@@ -318,6 +318,16 @@ class SimRealismTest(unittest.TestCase):
         self.assertFalse(sim.link_available)
         self.assertTrue(sim.safe_mode)
 
+    def test_link_loss_during_estop_survives_clearance(self) -> None:
+        sim = self.make_sim(CommunicationModel())
+        sim.estop("fault", actor="agent")
+
+        sim.set_link_available(False)
+        sim.clear_estop("alice")
+
+        self.assertFalse(sim.link_available)
+        self.assertTrue(sim.safe_mode)
+
 
 if __name__ == "__main__":
     unittest.main()

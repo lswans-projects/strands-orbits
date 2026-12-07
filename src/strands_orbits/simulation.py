@@ -145,6 +145,10 @@ class Simulation:
         return self.power_model.status(sat, self)
 
     def set_link_available(self, available: bool) -> None:
+        if self.emergency_stop.active:
+            self._link_available_before_estop = available
+            if not available:
+                self._safe_mode_before_estop = True
         if available == self.link_available:
             return
         self.link_available = available
