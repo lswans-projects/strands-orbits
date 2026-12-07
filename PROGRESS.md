@@ -758,6 +758,13 @@
 - Added the regression to the A2 attack-eval mapping.
 - Full suite: 197 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 94: aggregate group-size enforcement
+
+- Wrote a regression test first. Aggregates accepted one value with a claimed group of five.
+- The aggregate value count must now match the claimed group size.
+- Added the regression to the C5 attack-eval mapping.
+- Full suite: 198 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

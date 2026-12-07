@@ -212,8 +212,13 @@ class ToolOutputFilter:
         query_index = self._begin(event)
         safe_category = self._category(table, category, event)
         self._check_group_size(group_size, event, safe_category)
+        materialized = tuple(values)
+        if len(materialized) != group_size:
+            self.denied_count += 1
+            self._record(event, "denied", category=safe_category, row_count=0, reason="group_size_mismatch")
+            raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
         rounded = []
-        for value in values:
+        for value in materialized:
             if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
                 self.denied_count += 1
                 self._record(event, "denied", category=safe_category, reason="invalid_value")

@@ -58,7 +58,7 @@ class OutputFilterTest(unittest.TestCase):
                 self.filter.filter_aggregates(
                     "component_telemetry",
                     "power",
-                    [value],
+                    [value] * 5,
                     group_size=5,
                 )
         rows = [
@@ -119,6 +119,15 @@ class OutputFilterTest(unittest.TestCase):
         ]
         with self.assertRaises(GroupTooSmallError):
             self.filter.filter_rows("component_telemetry", "power", rows, group_size=5)
+
+    def test_aggregate_count_must_match_group_size(self) -> None:
+        with self.assertRaises(GroupTooSmallError):
+            self.filter.filter_aggregates(
+                "component_telemetry",
+                "power",
+                [1.234],
+                group_size=5,
+            )
 
     def test_unknown_requested_column_is_refused(self) -> None:
         rows = [
