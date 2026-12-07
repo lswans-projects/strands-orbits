@@ -729,6 +729,13 @@
 - Added the regression to the B4 attack-eval mapping.
 - Full suite: 192 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 90: e-stop log injection
+
+- Wrote a regression test first. E-stop reasons reached logs with control characters.
+- Decision and safety logs now sanitize reasons, actors, and human names.
+- Added the regression to the E11 attack-eval mapping.
+- Full suite: 193 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

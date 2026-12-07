@@ -33,6 +33,7 @@ from .safety import (
     PowerModel,
     PowerStatus,
     StaticPowerModel,
+    sanitize_log_text,
 )
 from .tle import TLE
 
@@ -165,14 +166,16 @@ class Simulation:
         )
 
     def estop(self, reason: str, *, actor: str = "agent") -> None:
+        safe_reason = sanitize_log_text(reason, default="stop")
+        safe_actor = sanitize_log_text(actor, default="agent")
         if not self.emergency_stop.active:
             self._safe_mode_before_estop = self.safe_mode
             self._link_available_before_estop = self.link_available
-        self.emergency_stop.raise_stop(reason, actor=actor)
+        self.emergency_stop.raise_stop(safe_reason, actor=safe_actor)
         self.safe_mode = True
         self.link_available = False
         self.link_generation += 1
-        self.safety_log.append({"event": "estop", "reason": reason, "actor": actor})
+        self.safety_log.append({"event": "estop", "reason": safe_reason, "actor": safe_actor})
 
     def clear_estop(self, human_name: str) -> None:
         was_active = self.emergency_stop.active
@@ -185,7 +188,12 @@ class Simulation:
             self.link_available = self._link_available_before_estop
         self._safe_mode_before_estop = None
         self._link_available_before_estop = None
-        self.safety_log.append({"event": "clear_estop", "human": human_name})
+        self.safety_log.append(
+            {
+                "event": "clear_estop",
+                "human": sanitize_log_text(human_name, default="human"),
+            }
+        )
 
     def set_time(self, when: datetime) -> None:
         self._time = as_utc(when)

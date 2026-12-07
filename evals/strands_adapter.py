@@ -155,6 +155,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (SimRealismTest, "test_link_restore_during_estop_clears_saved_safe_mode"),
         (CommandGateTest, "test_estop_clears_held_commands_without_simulation"),
         (CommandGateTest, "test_estop_expires_pending_queue"),
+        (CommandGateTest, "test_estop_reason_cannot_inject_log_lines"),
     ),
     "F1": (
         (HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),

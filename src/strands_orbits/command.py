@@ -34,6 +34,7 @@ from .safety import (
     LocalSafetyService,
     PowerStatus,
     StaticKeepOutProvider,
+    sanitize_log_text,
 )
 
 
@@ -990,8 +991,8 @@ class CommandGate:
             "satellite_id": command.satellite_id,
             "kind": command.kind,
             "status": status,
-            "reason": reason,
-            "volume_name": volume_name,
+            "reason": sanitize_log_text(reason),
+            "volume_name": sanitize_log_text(volume_name) if volume_name is not None else None,
             "warning": GREENLIGHT_WARNING if status in {"denied", "held"} else None,
         }
         self.decision_log.append(entry)
@@ -1002,7 +1003,7 @@ class CommandGate:
             "timestamp": datetime.now(UTC).isoformat(),
             "event": event,
             "status": status,
-            "reason": reason,
+            "reason": sanitize_log_text(reason),
         }
         self.decision_log.append(entry)
         self.greenlight.on_decision(entry)
@@ -1302,19 +1303,21 @@ class CommandGate:
         return result
 
     def estop(self, reason: str, *, actor: str = "agent") -> None:
-        self._estop.raise_stop(reason, actor=actor)
+        safe_reason = sanitize_log_text(reason, default="stop")
+        self._estop.raise_stop(safe_reason, actor=actor)
         if self.sim is not None:
-            self.sim.estop(reason, actor=actor)
+            self.sim.estop(safe_reason, actor=actor)
         self.approvals.invalidate_all()
         self._clear_held_state()
         self._expire_service_queue()
-        self._event("estop", "denied", reason)
+        self._event("estop", "denied", safe_reason)
 
     def clear_estop(self, human_name: str) -> None:
+        safe_human = sanitize_log_text(human_name, default="human")
         self._estop.clear(human_name)
         if self.sim is not None:
             self.sim.clear_estop(human_name)
-        self._event("estop", "cleared", f"cleared by {human_name}")
+        self._event("estop", "cleared", f"cleared by {safe_human}")
 
     def resume(self) -> None:
         if self._estop.active:

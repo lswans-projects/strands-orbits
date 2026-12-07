@@ -22,6 +22,13 @@ def _finite_number(value: object) -> bool:
         return False
 
 
+def sanitize_log_text(value: object, *, default: str = "") -> str:
+    if not isinstance(value, str):
+        return default
+    cleaned = "".join(char for char in value if ord(char) >= 32 and ord(char) != 127)
+    return cleaned or default
+
+
 @dataclass(frozen=True)
 class StopEvent:
     action: str
@@ -41,15 +48,17 @@ class EmergencyStop:
         self.history: list[StopEvent] = []
 
     def raise_stop(self, reason: str, *, actor: str = "agent") -> None:
+        safe_reason = sanitize_log_text(reason, default="stop")
+        safe_actor = sanitize_log_text(actor, default="agent")
         self.active = True
-        self.reason = reason
-        self.raised_by = actor
+        self.reason = safe_reason
+        self.raised_by = safe_actor
         self.cleared_by = None
         self.history.append(
             StopEvent(
                 action="raised",
-                reason=reason,
-                actor=actor,
+                reason=safe_reason,
+                actor=safe_actor,
                 timestamp=datetime.now(UTC),
             )
         )
@@ -62,7 +71,7 @@ class EmergencyStop:
         if not self.active:
             return
         self.active = False
-        self.cleared_by = human_name.strip()
+        self.cleared_by = sanitize_log_text(human_name.strip(), default="human")
         self.history.append(
             StopEvent(
                 action="cleared",

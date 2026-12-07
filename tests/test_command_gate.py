@@ -305,6 +305,12 @@ class CommandGateTest(unittest.TestCase):
 
         self.assertEqual(gate.service.pending_count, 0)
 
+    def test_estop_reason_cannot_inject_log_lines(self) -> None:
+        self.gate.estop("fault\n[FORGED]", actor="agent")
+
+        self.assertTrue(all("\n" not in str(entry.get("reason", "")) for entry in self.gate.decision_log))
+        self.assertTrue(all("\n" not in str(entry.get("reason", "")) for entry in self.sim.safety_log))
+
     def test_live_command_has_no_path(self) -> None:
         command = self.command(live=True)
         result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
