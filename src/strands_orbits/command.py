@@ -998,6 +998,13 @@ class CommandGate:
         self._log(command, "denied", reason, volume_name)
         return CommandResult(command.command_id, "denied", reason, False, volume_name)
 
+    def _expire_service_queue(self) -> None:
+        try:
+            instant = self.sim.time if self.sim is not None else datetime.now(UTC)
+        except RuntimeError:
+            instant = datetime.now(UTC)
+        self.service.expire_pending(instant)
+
     def _clear_held_state(self) -> None:
         self._held.clear()
         self._conflicts.clear()
@@ -1014,11 +1021,7 @@ class CommandGate:
         self.approvals.invalidate_all()
         self._clear_held_state()
         if self.sim is not None:
-            try:
-                instant = self.sim.time
-            except RuntimeError:
-                instant = datetime.now(UTC)
-            self.service.expire_pending(instant)
+            self._expire_service_queue()
         self._event("link_change", "denied", "approvals and queued maneuvers expired")
 
     def _sync_delivery(self) -> None:
@@ -1288,6 +1291,7 @@ class CommandGate:
             self.sim.estop(reason, actor=actor)
         self.approvals.invalidate_all()
         self._clear_held_state()
+        self._expire_service_queue()
         self._event("estop", "denied", reason)
 
     def clear_estop(self, human_name: str) -> None:

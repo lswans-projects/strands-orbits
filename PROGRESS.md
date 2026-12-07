@@ -652,6 +652,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 181 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 79: e-stop queue expiry
+
+- Wrote a regression test first. E-stop left queued commands in the delivery queue.
+- E-stop now expires the service queue immediately.
+- Added the regression to the E11 attack-eval mapping.
+- Full suite: 182 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -13,6 +13,7 @@ from strands_orbits import (
     AccessDenied,
     Command,
     CommandGate,
+    CommunicationModel,
     ConfigError,
     FailingKeepOutProvider,
     KeepOutVolume,
@@ -277,6 +278,32 @@ class CommandGateTest(unittest.TestCase):
 
         self.assertEqual(result.status, "executed")
         self.assertEqual(gate.service.execution_count, 2)
+
+    def test_estop_expires_pending_queue(self) -> None:
+        sim = Simulation(
+            start_time=FAKE_EPOCH,
+            communication=CommunicationModel(processing_delay_seconds=100),
+        )
+        sim.add_satellite(
+            "FAKE-1",
+            TLE(name="FAKE-SAT", line1=FAKE_TLE_LINE1, line2=FAKE_TLE_LINE2),
+        )
+        gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+        command = Command(
+            command_id="queued-before-estop",
+            satellite_id="FAKE-1",
+            kind="maneuver",
+            parameters={"target_position_km": (7000.0, 0.0, 0.0), "delta_v_m_s": 1.0},
+            issued_at=FAKE_EPOCH,
+            expires_at=FAKE_EPOCH + timedelta(minutes=10),
+        )
+        approval = gate.approvals.approve(command, "alice", now=FAKE_EPOCH)
+        self.assertEqual(gate.submit(command, approval=approval, now=FAKE_EPOCH).status, "queued")
+        self.assertEqual(gate.service.pending_count, 1)
+
+        gate.estop("fault detected", actor="agent")
+
+        self.assertEqual(gate.service.pending_count, 0)
 
     def test_live_command_has_no_path(self) -> None:
         command = self.command(live=True)
