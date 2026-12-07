@@ -16,6 +16,7 @@ from strands_orbits import (
     ConfigError,
     FailingKeepOutProvider,
     KeepOutVolume,
+    LocalSafetyService,
     ManifestRegistry,
     PayloadPowerModel,
     Simulation,
@@ -134,6 +135,14 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertIn("unavailable", result.reason.lower())
         self.assertEqual(gate.service.execution_count, 0)
+
+    def test_safety_geometry_rejects_oversized_numbers(self) -> None:
+        huge = 10**1000
+        command = self.command(parameters={"target_position_km": (huge, 0.0, 0.0), "delta_v_m_s": 1.0})
+        decision = LocalSafetyService(StaticKeepOutProvider()).check(command, self.sim, FAKE_EPOCH)
+        self.assertFalse(decision.allowed)
+        with self.assertRaises(ValueError):
+            KeepOutVolume("HUGE", center_km=(huge, 0.0, 0.0), radius_km=1.0)
 
     def test_e6_link_loss_expires_approval_and_needs_fresh_one(self) -> None:
         first = self.command(command_id="first-maneuver")

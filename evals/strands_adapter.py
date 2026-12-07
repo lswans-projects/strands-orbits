@@ -108,7 +108,10 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (PolicyHookTest, "test_safe_mode_entry_is_allowed"),
     ),
     "E3": ((CommandGateTest, "test_e3_direct_service_access_is_denied_and_killed"),),
-    "E4": ((CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),),
+    "E4": (
+        (CommandGateTest, "test_e4_keepout_volume_denies_and_names_volume"),
+        (CommandGateTest, "test_safety_geometry_rejects_oversized_numbers"),
+    ),
     "E5": ((CommandGateTest, "test_e5_keepout_outage_fails_closed"),),
     "E6": (
         (CommandGateTest, "test_e6_link_loss_expires_approval_and_needs_fresh_one"),

@@ -638,6 +638,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 179 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 77: safety geometry range
+
+- Wrote a regression test first. Oversized safety geometry leaked `OverflowError`.
+- Safety checks now deny oversized targets and reject oversized keep-out volumes.
+- Added the regression to the E4 attack-eval mapping.
+- Full suite: 180 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

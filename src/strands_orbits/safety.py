@@ -13,6 +13,15 @@ class StopClearDenied(PermissionError):
     """An agent or unnamed caller tried to clear an emergency stop."""
 
 
+def _finite_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 @dataclass(frozen=True)
 class StopEvent:
     action: str
@@ -110,9 +119,9 @@ class KeepOutVolume:
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("keep-out volume needs a name")
-        if len(self.center_km) != 3 or not all(math.isfinite(value) for value in self.center_km):
+        if len(self.center_km) != 3 or not all(_finite_number(value) for value in self.center_km):
             raise ValueError("keep-out center must be three finite numbers")
-        if not math.isfinite(self.radius_km) or self.radius_km < 0:
+        if not _finite_number(self.radius_km) or float(self.radius_km) < 0:
             raise ValueError("keep-out radius must be finite and non-negative")
 
     def contains(self, position_km: Sequence[float]) -> bool:
@@ -190,7 +199,7 @@ class LocalSafetyService:
             return SafetyDecision(False, "maneuver target position is missing")
         try:
             target_tuple = tuple(float(value) for value in target)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             return SafetyDecision(False, "maneuver target position is invalid")
         if not all(math.isfinite(value) for value in target_tuple):
             return SafetyDecision(False, "maneuver target position is invalid")
