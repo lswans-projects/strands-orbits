@@ -644,7 +644,19 @@ class SimulatedCommandService:
             return self._record_result(command, "denied", "emergency stop active", instant, 0, 0, True)
         if not self.sim.link_available:
             return self._record_result(command, "denied", "link unavailable", instant, 0, 0, True)
-        in_contact, contact_verified = communication.in_contact(command.satellite_id, instant)
+        try:
+            in_contact, contact_verified = communication.in_contact(command.satellite_id, instant)
+            processing_delay = communication.processing_delay_seconds
+        except Exception:
+            return self._record_result(
+                command,
+                "denied",
+                "communication data unavailable",
+                instant,
+                0,
+                0,
+                False,
+            )
         if not in_contact:
             return self._record_result(
                 command,
@@ -652,7 +664,7 @@ class SimulatedCommandService:
                 "no contact window",
                 instant,
                 0,
-                communication.processing_delay_seconds,
+                processing_delay,
                 contact_verified,
             )
         try:
@@ -664,27 +676,50 @@ class SimulatedCommandService:
                 "communication data unavailable",
                 instant,
                 0,
-                communication.processing_delay_seconds,
+                processing_delay,
                 contact_verified,
             )
-        if communication.should_drop(self._rng):
+        try:
+            dropped = communication.should_drop(self._rng)
+        except Exception:
+            return self._record_result(
+                command,
+                "denied",
+                "communication data unavailable",
+                instant,
+                light_time,
+                processing_delay,
+                contact_verified,
+            )
+        if dropped:
             return self._record_result(
                 command,
                 "dropped",
                 "command dropped by the communication model",
                 instant,
                 light_time,
-                communication.processing_delay_seconds,
+                processing_delay,
                 contact_verified,
             )
-        delay = light_time + communication.processing_delay_seconds
-        deliver_at = instant + timedelta(seconds=delay)
+        try:
+            delay = light_time + processing_delay
+            deliver_at = instant + timedelta(seconds=delay)
+        except Exception:
+            return self._record_result(
+                command,
+                "denied",
+                "communication data unavailable",
+                instant,
+                light_time,
+                processing_delay,
+                contact_verified,
+            )
         if delay <= 0:
             return self._deliver(
                 command,
                 instant,
                 light_time,
-                communication.processing_delay_seconds,
+                processing_delay,
                 contact_verified,
                 receipt.digest,
             )
@@ -692,7 +727,7 @@ class SimulatedCommandService:
             command,
             deliver_at,
             light_time,
-            communication.processing_delay_seconds,
+            processing_delay,
             contact_verified,
             self.sim.link_generation,
             receipt.digest,
@@ -703,7 +738,7 @@ class SimulatedCommandService:
             "command queued for delivery",
             deliver_at,
             light_time,
-            communication.processing_delay_seconds,
+            processing_delay,
             contact_verified,
         )
         return CommandResult(command.command_id, "queued", record.reason, False)

@@ -131,6 +131,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (SimRealismTest, "test_link_loss_expires_queue_before_retry"),
         (SimRealismTest, "test_missing_satellite_at_delivery_is_denied"),
         (SimRealismTest, "test_queued_delivery_communication_errors_are_denied"),
+        (SimRealismTest, "test_service_communication_errors_are_denied"),
         (SimRealismTest, "test_link_availability_requires_boolean"),
     ),
     "E7": ((CommandGateTest, "test_e7_duplicate_command_executes_once"),),

@@ -779,6 +779,13 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 200 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 97: service communication errors
+
+- Wrote a regression test first. The command service leaked communication-state errors.
+- Contact, drop, and delay failures now return a service denial.
+- Added the regression to the E6 attack-eval mapping.
+- Full suite: 201 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

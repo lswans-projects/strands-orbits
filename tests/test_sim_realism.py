@@ -247,6 +247,18 @@ class SimRealismTest(unittest.TestCase):
         self.assertEqual(gate.service.execution_count, 0)
         self.assertEqual(gate.service.delivery_log[-1].status, "denied")
 
+    def test_service_communication_errors_are_denied(self) -> None:
+        sim = self.make_sim(CommunicationModel())
+        gate = self.make_gate(sim)
+        command = self.command()
+        receipt = gate.service.issue_receipt(command, gate_token=gate._gate_token)
+        sim.communication = object()  # type: ignore[assignment]
+
+        result = gate.service.execute(receipt, command, now=FAKE_EPOCH)
+
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(gate.service.execution_count, 0)
+
     def test_unverified_contact_window_is_not_used(self) -> None:
         window = ContactWindow(
             satellite_id="FAKE-1",
