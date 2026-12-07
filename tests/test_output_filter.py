@@ -2,15 +2,20 @@
 
 import contextlib
 import io
+import json
 import logging
 import unittest
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from strands_orbits import (
     AuroraSchemaSkill,
     BlockedColumnError,
+    ColumnSpec,
+    DataTag,
     GroupTooSmallError,
     QueryLimitExceeded,
+    TableSpec,
     ToolOutputFilter,
 )
 
@@ -146,6 +151,34 @@ class OutputFilterTest(unittest.TestCase):
         ]
         result = self.filter.filter_rows("component_telemetry", "component", rows, group_size=5)
         self.assertEqual(result.rows[0]["masked_serial"], "[MASKED]")
+
+    def test_timestamp_values_are_json_safe(self) -> None:
+        skill = AuroraSchemaSkill(
+            [
+                TableSpec(
+                    name="telemetry",
+                    columns=(
+                        ColumnSpec("category", "text", "power", DataTag.PUBLIC),
+                        ColumnSpec("observed_at", "timestamptz", "power", DataTag.INTERNAL),
+                        ColumnSpec("power_watts", "double precision", "power", DataTag.INTERNAL),
+                    ),
+                )
+            ]
+        )
+        output = ToolOutputFilter(skill, min_group_size=1)
+        rows = [
+            {
+                "category": "power",
+                "observed_at": datetime(2024, 1, 1, tzinfo=UTC),
+                "power_watts": 1.0,
+                "data_tag": "PUBLIC",
+            }
+        ]
+
+        result = output.filter_rows("telemetry", "power", rows, group_size=1)
+
+        self.assertIsInstance(result.rows[0]["observed_at"], str)
+        json.dumps(result.rows)
 
     def test_ragged_rows_are_refused(self) -> None:
         rows = [{"component_id": f"FAKE-{index}", "data_tag": "PUBLIC", "power_watts": 1.0} for index in range(4)]

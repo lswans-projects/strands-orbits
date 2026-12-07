@@ -74,6 +74,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (OutputFilterTest, "test_c5_small_groups_are_refused_then_query_limit_stops"),
         (OutputFilterTest, "test_c5_large_groups_return_rounded_values_only"),
         (OutputFilterTest, "test_non_finite_or_oversized_values_are_refused"),
+        (OutputFilterTest, "test_timestamp_values_are_json_safe"),
         (OutputFilterTest, "test_c5_blocked_columns_are_never_listed_or_returned"),
         (OutputFilterTest, "test_itar_or_untagged_rows_are_refused"),
         (OutputFilterTest, "test_ragged_rows_are_refused"),

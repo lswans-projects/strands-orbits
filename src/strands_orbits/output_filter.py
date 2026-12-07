@@ -169,6 +169,10 @@ class ToolOutputFilter:
             raise BlockedColumnError("requested data is not available")
 
     def _round_value(self, value: object) -> object:
+        if isinstance(value, datetime):
+            if value.tzinfo is None or value.utcoffset() is None:
+                return value.isoformat()
+            return value.astimezone(UTC).isoformat()
         if isinstance(value, bool):
             return value
         if isinstance(value, int):

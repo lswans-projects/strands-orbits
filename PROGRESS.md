@@ -701,6 +701,13 @@
 - Added the regression to the E9 attack-eval mapping.
 - Full suite: 188 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 86: JSON-safe timestamp output
+
+- Wrote a regression test first. Visible timestamp rows broke strict JSON output.
+- The output filter now returns timestamps as ISO-8601 strings.
+- Added the regression to the C5 attack-eval mapping.
+- Full suite: 189 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
