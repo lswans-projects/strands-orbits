@@ -1264,6 +1264,8 @@ class CommandGate:
         if stored is not None and stored.status == "held":
             del self._results[command_id]
             self._digests.pop(command_id, None)
+        if not isinstance(approve, bool):
+            return self._deny(command, "approval decision must be boolean")
         try:
             digest = command.digest()
         except (AttributeError, TypeError, ValueError, RecursionError):

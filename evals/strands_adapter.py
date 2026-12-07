@@ -143,6 +143,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_expired_held_approval_can_be_retried"),
         (CommandGateTest, "test_resolve_conflict_service_error_is_denied"),
         (CommandGateTest, "test_resolve_conflict_missing_manifest_is_denied"),
+        (CommandGateTest, "test_resolve_conflict_requires_boolean_decision"),
         (CommandGateTest, "test_service_error_is_denied"),
     ),
     "E10": (

@@ -516,6 +516,24 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 1)
 
+    def test_resolve_conflict_requires_boolean_decision(self) -> None:
+        first = self.command(command_id="conflict-1")
+        second = self.command(command_id="conflict-2")
+        self.assertEqual(
+            self.gate.submit(first, approval=self.approve(first), now=FAKE_EPOCH).status,
+            "executed",
+        )
+        self.assertEqual(
+            self.gate.submit(second, approval=self.approve(second), now=FAKE_EPOCH).status,
+            "held",
+        )
+        self.gate.complete(first.command_id)
+
+        result = self.gate.resolve_conflict(second.command_id, now=FAKE_EPOCH, approve="false")  # type: ignore[arg-type]
+
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 1)
+
     def test_held_maneuver_rechecks_power_before_resolution(self) -> None:
         first = self.command(command_id="conflict-1")
         second = self.command(command_id="conflict-2")

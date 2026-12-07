@@ -772,6 +772,13 @@
 - Added the regression to the E6 attack-eval mapping.
 - Full suite: 199 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 96: conflict decision type
+
+- Wrote a regression test first. A truthy string approved a held maneuver.
+- `resolve_conflict()` now requires a boolean `approve` value.
+- Added the regression to the E9 attack-eval mapping.
+- Full suite: 200 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
