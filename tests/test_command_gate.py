@@ -339,6 +339,11 @@ class CommandGateTest(unittest.TestCase):
             with self.subTest(field=field_name), self.assertRaises(ValueError):
                 self.command(**{field_name: ""})
 
+    def test_command_identity_rejects_control_characters(self) -> None:
+        for field_name in ("command_id", "satellite_id", "kind"):
+            with self.subTest(field=field_name), self.assertRaises(ValueError):
+                self.command(**{field_name: "bad\nvalue"})
+
     def test_corrupted_command_fails_closed_at_gate(self) -> None:
         command = self.command("ping")
         object.__setattr__(command, "parameters", None)

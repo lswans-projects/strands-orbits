@@ -715,6 +715,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 190 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 88: command control characters
+
+- Wrote a regression test first. Command identity fields accepted control characters.
+- Command validation now rejects control characters in identity fields and parameter names.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 191 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

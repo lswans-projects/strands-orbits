@@ -146,6 +146,8 @@ def _utc(value: datetime) -> datetime:
 def _command_text(value: object, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"command {name} must be non-empty text")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError(f"command {name} must not contain control characters")
     return value
 
 
