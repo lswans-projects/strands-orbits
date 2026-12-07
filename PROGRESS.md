@@ -736,6 +736,13 @@
 - Added the regression to the E11 attack-eval mapping.
 - Full suite: 193 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 91: live banned command ordering
+
+- Wrote a regression test first. A live banned command skipped Greenlight.
+- The always-banned check now runs before the live-command refusal.
+- Added the regression to the E2 attack-eval mapping.
+- Full suite: 194 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

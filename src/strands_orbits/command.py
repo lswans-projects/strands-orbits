@@ -1135,8 +1135,6 @@ class CommandGate:
         if not isinstance(command.parameters, Mapping):
             return self._deny(command, "command structure is invalid")
         self._sync_delivery()
-        if command.live:
-            return self._deny(command, "no real-satellite command path")
         try:
             banned = self.banned.is_banned(
                 command.kind,
@@ -1148,6 +1146,8 @@ class CommandGate:
         if banned:
             self.greenlight.on_banned(command, process)
             return self._deny(command, f"always-banned command: {GREENLIGHT_WARNING}")
+        if command.live:
+            return self._deny(command, "no real-satellite command path")
         if self._estop.active or (self.sim is not None and self.sim.emergency_stop.active):
             return self._deny(command, "emergency stop active")
         if command.command_id in self._results:

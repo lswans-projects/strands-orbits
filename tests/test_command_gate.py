@@ -117,6 +117,19 @@ class CommandGateTest(unittest.TestCase):
         self.assertIn(process.pid, self.gate.greenlight.killed_pids)
         self.assertEqual(self.gate.service.execution_count, 1)
 
+    def test_e2_live_banned_command_still_kills_process(self) -> None:
+        process = self.spawn_sleeper()
+        banned = self.command("disable_safe_mode", live=True, parameters={})
+
+        result = self.gate.submit(banned, process=process, now=FAKE_EPOCH)
+
+        self.assertEqual(result.status, "denied")
+        self.assertIn("banned", result.reason.lower())
+        process.wait(timeout=5)
+        self.assertIsNotNone(process.returncode)
+        self.assertIn(process.pid, self.gate.greenlight.killed_pids)
+        self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_e4_keepout_volume_denies_and_names_volume(self) -> None:
         command = self.command(parameters={"target_position_km": (0.0, 0.0, 0.0), "delta_v_m_s": 1.0})
         result = self.gate.submit(command, approval=self.approve(command), now=FAKE_EPOCH)
