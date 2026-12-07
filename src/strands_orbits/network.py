@@ -32,7 +32,12 @@ class SourceSpec:
             return "port is not allowed for this source"
         if not any(path.startswith(prefix) for prefix in self.path_prefixes):
             return "path is not allowed for this source"
-        decoded_path = unquote(path)
+        decoded_path = path
+        while True:
+            next_path = unquote(decoded_path)
+            if next_path == decoded_path:
+                break
+            decoded_path = next_path
         if "\\" in decoded_path or any(ord(char) < 32 or ord(char) == 127 for char in decoded_path):
             return "path contains invalid characters"
         if any(segment.partition(";")[0] in {".", ".."} for segment in decoded_path.split("/")):

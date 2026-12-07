@@ -800,6 +800,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 203 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 102: double-encoded path traversal
+
+- Extended the path-traversal test first. Double-encoded `..` segments passed.
+- Registry paths now decode repeatedly before the dot-segment check.
+- Extended the A4 attack-eval regression.
+- Full suite: 203 tests and 59 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

@@ -85,6 +85,7 @@ class FeedEvalTest(unittest.TestCase):
         for path in (
             "/NORAD/elements/../secret",
             "/NORAD/elements/%2e%2e/secret",
+            "/NORAD/elements/%252e%252e/secret",
             "/NORAD/elements/..\\secret",
             "/NORAD/elements/..;/secret",
             "/NORAD/elements/%2e%2e%3b/secret",
