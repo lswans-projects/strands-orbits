@@ -785,7 +785,18 @@ class SimulatedCommandService:
             return self._record_result(
                 command, "denied", "link unavailable", now, light_time, processing_delay, contact_verified
             )
-        in_contact, contact_verified = self.sim.communication.in_contact(command.satellite_id, now)
+        try:
+            in_contact, contact_verified = self.sim.communication.in_contact(command.satellite_id, now)
+        except Exception:
+            return self._record_result(
+                command,
+                "denied",
+                "communication data unavailable",
+                now,
+                light_time,
+                processing_delay,
+                False,
+            )
         if not in_contact:
             return self._record_result(
                 command, "no_contact", "no contact window", now, light_time, processing_delay, contact_verified

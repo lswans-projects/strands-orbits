@@ -659,6 +659,13 @@
 - Added the regression to the E11 attack-eval mapping.
 - Full suite: 182 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 80: queued communication errors
+
+- Wrote a regression test first. A broken communication model leaked from queued delivery.
+- `_deliver()` now records a denial when contact checks fail.
+- Added the regression to the E6 attack-eval mapping.
+- Full suite: 183 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
