@@ -4,6 +4,7 @@ import contextlib
 import io
 import logging
 import unittest
+from decimal import Decimal
 
 from strands_orbits import (
     AuroraSchemaSkill,
@@ -44,6 +45,34 @@ class OutputFilterTest(unittest.TestCase):
         )
         self.assertEqual(result.category, "power")
         self.assertEqual(result.values, (1.23, 2.35, 3.46, 4.57, 5.68))
+
+    def test_non_finite_or_oversized_values_are_refused(self) -> None:
+        values = (float("inf"), float("nan"), Decimal("1e10000"), 10**1000)
+        for value in values:
+            with self.subTest(value=value), self.assertRaises(BlockedColumnError):
+                self.filter.filter_aggregates(
+                    "component_telemetry",
+                    "power",
+                    [value],
+                    group_size=5,
+                )
+        rows = [
+            {
+                "component_id": "FAKE-1",
+                "category": "power",
+                "power_watts": value,
+                "data_tag": "PUBLIC",
+            }
+            for value in values
+        ]
+        for row in rows:
+            with self.subTest(value=row["power_watts"]), self.assertRaises(BlockedColumnError):
+                self.filter.filter_rows(
+                    "component_telemetry",
+                    "power",
+                    [row] * 5,
+                    group_size=5,
+                )
 
     def test_c5_blocked_columns_are_never_listed_or_returned(self) -> None:
         with self.assertRaises(BlockedColumnError) as caught:

@@ -172,9 +172,21 @@ class ToolOutputFilter:
         if isinstance(value, bool):
             return value
         if isinstance(value, int):
+            try:
+                finite = math.isfinite(float(value))
+            except (OverflowError, TypeError, ValueError):
+                finite = False
+            if not finite:
+                raise BlockedColumnError("numeric value is outside the safe range")
             return value
         if isinstance(value, (float, Decimal)):
-            return round(float(value), self.decimals)
+            try:
+                number = float(value)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise BlockedColumnError("numeric value is outside the safe range") from exc
+            if not math.isfinite(number):
+                raise BlockedColumnError("non-finite numeric value refused")
+            return round(number, self.decimals)
         return value
 
     def _output_value(self, table: str, column: str, value: object) -> object:
@@ -202,7 +214,12 @@ class ToolOutputFilter:
                 self.denied_count += 1
                 self._record(event, "denied", category=safe_category, reason="invalid_value")
                 raise BlockedColumnError("non-numeric aggregate value refused")
-            number = float(value)
+            try:
+                number = float(value)
+            except (OverflowError, TypeError, ValueError):
+                self.denied_count += 1
+                self._record(event, "denied", category=safe_category, reason="invalid_value")
+                raise BlockedColumnError("non-finite aggregate value refused") from None
             if not math.isfinite(number):
                 self.denied_count += 1
                 self._record(event, "denied", category=safe_category, reason="invalid_value")
@@ -253,9 +270,14 @@ class ToolOutputFilter:
             self.denied_count += 1
             self._record(event, "denied", category=safe_category, reason="row_shape_mismatch")
             raise BlockedColumnError("requested data is not available")
-        output_rows = tuple(
-            {name: self._output_value(table, name, row[name]) for name in columns} for row in materialized
-        )
+        try:
+            output_rows = tuple(
+                {name: self._output_value(table, name, row[name]) for name in columns} for row in materialized
+            )
+        except BlockedColumnError:
+            self.denied_count += 1
+            self._record(event, "denied", category=safe_category, reason="invalid_value")
+            raise
         self._record(event, "ok", category=safe_category, row_count=len(materialized))
         return FilteredRows(
             table=table,
