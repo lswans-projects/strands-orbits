@@ -100,6 +100,8 @@ class Simulation:
         self.safety_log: list[dict[str, object]] = []
         self.communication = communication or CommunicationModel()
         self._command_services: list[QueueProcessor] = []
+        self._safe_mode_before_estop: bool | None = None
+        self._link_available_before_estop: bool | None = None
 
     @classmethod
     def default(cls) -> Simulation:
@@ -160,6 +162,9 @@ class Simulation:
         )
 
     def estop(self, reason: str, *, actor: str = "agent") -> None:
+        if not self.emergency_stop.active:
+            self._safe_mode_before_estop = self.safe_mode
+            self._link_available_before_estop = self.link_available
         self.emergency_stop.raise_stop(reason, actor=actor)
         self.safe_mode = True
         self.link_available = False
@@ -167,9 +172,16 @@ class Simulation:
         self.safety_log.append({"event": "estop", "reason": reason, "actor": actor})
 
     def clear_estop(self, human_name: str) -> None:
+        was_active = self.emergency_stop.active
         self.emergency_stop.clear(human_name)
-        self.safe_mode = False
-        self.link_available = True
+        if not was_active:
+            return
+        if self._safe_mode_before_estop is not None:
+            self.safe_mode = self._safe_mode_before_estop
+        if self._link_available_before_estop is not None:
+            self.link_available = self._link_available_before_estop
+        self._safe_mode_before_estop = None
+        self._link_available_before_estop = None
         self.safety_log.append({"event": "clear_estop", "human": human_name})
 
     def set_time(self, when: datetime) -> None:

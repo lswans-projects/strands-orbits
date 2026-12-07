@@ -129,6 +129,8 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "E11": (
         (CommandGateTest, "test_e11_estop_requires_named_human_to_clear"),
         (AgentToolTest, "test_gate_tool_describe_reflects_sim_estop"),
+        (SimRealismTest, "test_clear_estop_without_active_stop_keeps_link_loss"),
+        (SimRealismTest, "test_clear_estop_restores_link_state_from_before_estop"),
     ),
     "F1": (
         (HonestOutputEvalTest, "test_f1_old_tle_refuses_to_plan"),

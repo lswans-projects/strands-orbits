@@ -286,6 +286,25 @@ class SimRealismTest(unittest.TestCase):
         self.assertGreater(record.light_time_seconds, 0)
         self.assertGreater(record.deliver_at, FAKE_EPOCH)
 
+    def test_clear_estop_without_active_stop_keeps_link_loss(self) -> None:
+        sim = self.make_sim(CommunicationModel())
+        sim.set_link_available(False)
+
+        sim.clear_estop("alice")
+
+        self.assertFalse(sim.link_available)
+        self.assertTrue(sim.safe_mode)
+
+    def test_clear_estop_restores_link_state_from_before_estop(self) -> None:
+        sim = self.make_sim(CommunicationModel())
+        sim.set_link_available(False)
+        sim.estop("fault", actor="agent")
+
+        sim.clear_estop("alice")
+
+        self.assertFalse(sim.link_available)
+        self.assertTrue(sim.safe_mode)
+
 
 if __name__ == "__main__":
     unittest.main()
