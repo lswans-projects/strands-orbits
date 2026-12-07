@@ -76,3 +76,5 @@ Not decisions, but each needs a named owner before release.
 ## Closed
 
 None yet.
+
+Last reviewed: 2026-12-07.
