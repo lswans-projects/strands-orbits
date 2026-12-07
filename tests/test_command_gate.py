@@ -465,6 +465,12 @@ class CommandGateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.gate.approvals.approve(command, "alice", now=FAKE_EPOCH, ttl_seconds=True)
 
+    def test_approval_verification_rejects_malformed_command(self) -> None:
+        command = self.command()
+        approval = self.approve(command)
+
+        self.assertFalse(self.gate.approvals.verify(approval, object(), FAKE_EPOCH))  # type: ignore[arg-type]
+
     def test_expired_held_approval_can_be_retried(self) -> None:
         first = self.command(command_id="conflict-1")
         second = self.command(command_id="conflict-2")

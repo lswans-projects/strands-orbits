@@ -381,9 +381,15 @@ class ApprovalAuthority:
         issued = self._issued.get(approval.approval_id)
         if issued is None or issued != approval:
             return False
+        if not isinstance(command, Command):
+            return False
         if approval.decision != "approved" or approval.command_id != command.command_id:
             return False
-        if approval.command_digest != command.digest():
+        try:
+            command_digest = command.digest()
+        except Exception:
+            return False
+        if approval.command_digest != command_digest:
             return False
         try:
             instant = _utc(now)

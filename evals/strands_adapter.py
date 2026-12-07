@@ -110,6 +110,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (CommandGateTest, "test_command_parameter_values_reject_control_characters"),
         (CommandGateTest, "test_malformed_approval_object_is_denied"),
         (CommandGateTest, "test_boolean_approval_ttl_is_refused"),
+        (CommandGateTest, "test_approval_verification_rejects_malformed_command"),
         (CommandGateTest, "test_future_approval_is_not_valid_yet"),
     ),
     "E2": (

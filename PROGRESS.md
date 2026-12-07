@@ -793,6 +793,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 202 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 101: malformed-command approval verification
+
+- Wrote a regression test first. Approval verification leaked a malformed-command error.
+- Verification now returns false for malformed commands.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 203 tests and 58 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
