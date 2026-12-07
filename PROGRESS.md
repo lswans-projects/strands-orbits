@@ -645,6 +645,13 @@
 - Added the regression to the E4 attack-eval mapping.
 - Full suite: 180 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 78: parameter iteration errors
+
+- Wrote a regression test first. A custom parameter sequence leaked `RuntimeError`.
+- The gate now denies when the banned-parameter scan cannot inspect a parameter.
+- Added the regression to the E1 attack-eval mapping.
+- Full suite: 181 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

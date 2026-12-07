@@ -350,6 +350,19 @@ class CommandGateTest(unittest.TestCase):
         self.assertEqual(result.status, "denied")
         self.assertEqual(self.gate.service.execution_count, 0)
 
+    def test_parameter_iteration_errors_fail_closed(self) -> None:
+        class BadSequence(Sequence):
+            def __len__(self) -> int:
+                return 1
+
+            def __getitem__(self, index: int) -> object:
+                raise RuntimeError("parameter iteration failed")
+
+        command = self.command("ping", parameters={"x": BadSequence()})
+        result = self.gate.submit(command, now=FAKE_EPOCH)
+        self.assertEqual(result.status, "denied")
+        self.assertEqual(self.gate.service.execution_count, 0)
+
     def test_missing_required_parameter_is_denied(self) -> None:
         command = self.command("set_mode", parameters={})
         result = self.gate.submit(command, now=FAKE_EPOCH)

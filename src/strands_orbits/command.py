@@ -1120,11 +1120,15 @@ class CommandGate:
         self._sync_delivery()
         if command.live:
             return self._deny(command, "no real-satellite command path")
-        if self.banned.is_banned(
-            command.kind,
-            command.parameters,
-            safe_mode_active=self.sim is not None and self.sim.safe_mode,
-        ):
+        try:
+            banned = self.banned.is_banned(
+                command.kind,
+                command.parameters,
+                safe_mode_active=self.sim is not None and self.sim.safe_mode,
+            )
+        except Exception:
+            return self._deny(command, "banned-command check failed")
+        if banned:
             self.greenlight.on_banned(command, process)
             return self._deny(command, f"always-banned command: {GREENLIGHT_WARNING}")
         if self._estop.active or (self.sim is not None and self.sim.emergency_stop.active):
