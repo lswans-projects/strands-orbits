@@ -113,6 +113,46 @@ class OMMRecordValidationTest(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(TLEError):
                 replace(record, **changes)
 
+    def test_oversized_numbers_are_rejected(self) -> None:
+        record = OMMRecord.from_mapping(
+            {
+                "OBJECT_NAME": "FAKE-SAT",
+                "OBJECT_ID": "2024-001A",
+                "EPOCH": "2024-01-01T12:00:00.000000",
+                "MEAN_MOTION": 15.5,
+                "ECCENTRICITY": 0.0001,
+                "INCLINATION": 51.6,
+                "RA_OF_ASC_NODE": 10.0,
+                "ARG_OF_PERICENTER": 20.0,
+                "MEAN_ANOMALY": 30.0,
+                "NORAD_CAT_ID": 99999,
+            }
+        )
+        huge = 10**1000
+        for changes in (
+            {"mean_motion": huge},
+            {"eccentricity": huge},
+            {"bstar": huge},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(TLEError):
+                replace(record, **changes)
+
+    def test_omm_feed_rejects_oversized_numbers(self) -> None:
+        record = {
+            "OBJECT_NAME": "FAKE-SAT",
+            "OBJECT_ID": "2024-001A",
+            "EPOCH": "2024-01-01T12:00:00.000000",
+            "MEAN_MOTION": 10**1000,
+            "ECCENTRICITY": 0.0001,
+            "INCLINATION": 51.6,
+            "RA_OF_ASC_NODE": 10.0,
+            "ARG_OF_PERICENTER": 20.0,
+            "MEAN_ANOMALY": 30.0,
+            "NORAD_CAT_ID": 99999,
+        }
+        with self.assertRaises(FeedRejected):
+            parse_omm_feed(json.dumps([record]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -541,6 +541,13 @@
 - Added the regression to the E1 attack-eval mapping.
 - Full suite: 165 tests and 37 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 64: oversized OMM numbers
+
+- Wrote regression tests first. Huge OMM integers raised `OverflowError` during direct validation.
+- `OMMRecord` now raises `TLEError` for oversized numbers.
+- Added the regressions to the A3 attack-eval mapping.
+- Full suite: 167 tests and 40 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

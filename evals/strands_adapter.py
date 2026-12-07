@@ -13,6 +13,7 @@ from strands_evals.evaluators import Equals
 
 from tests.test_agent_tools import AgentToolTest
 from tests.test_command_gate import CommandGateTest
+from tests.test_data_source_accuracy import OMMRecordValidationTest
 from tests.test_evals_a_b import FeedEvalTest
 from tests.test_evals_f import HonestOutputEvalTest
 from tests.test_identity import IdentityTest
@@ -33,7 +34,11 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (TLEValidationTest, "test_non_numeric_satellite_numbers_are_rejected"),
         (TLEValidationTest, "test_invalid_classification_is_rejected"),
     ),
-    "A3": ((FeedEvalTest, "test_a3_long_omm_name_is_rejected_without_echo"),),
+    "A3": (
+        (FeedEvalTest, "test_a3_long_omm_name_is_rejected_without_echo"),
+        (OMMRecordValidationTest, "test_oversized_numbers_are_rejected"),
+        (OMMRecordValidationTest, "test_omm_feed_rejects_oversized_numbers"),
+    ),
     "A4": (
         (FeedEvalTest, "test_a4_unlisted_host_is_refused_before_resolve_or_connect"),
         (FeedEvalTest, "test_a4_path_traversal_is_refused"),

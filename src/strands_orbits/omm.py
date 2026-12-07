@@ -52,7 +52,10 @@ def _number(record: dict[str, object], key: str) -> float:
     value = record.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TLEError(f"OMM {key} must be a number")
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise TLEError(f"OMM {key} must be a number") from exc
     if not math.isfinite(number):
         raise TLEError(f"OMM {key} must be finite")
     return number
@@ -139,7 +142,13 @@ class OMMRecord:
             ("MEAN_MOTION_DOT", self.mean_motion_dot),
             ("MEAN_MOTION_DDOT", self.mean_motion_ddot),
         ):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TLEError(f"OMM {label} must be finite")
+            try:
+                finite = math.isfinite(float(value))
+            except (OverflowError, TypeError, ValueError):
+                finite = False
+            if not finite:
                 raise TLEError(f"OMM {label} must be finite")
         if isinstance(self.norad_cat_id, bool) or not isinstance(self.norad_cat_id, int):
             raise TLEError("OMM NORAD_CAT_ID must be an integer")
