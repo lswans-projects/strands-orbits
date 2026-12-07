@@ -123,6 +123,7 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
     "E10": (
         (CommandGateTest, "test_e10_low_power_refuses_command_and_payload"),
         (CommandGateTest, "test_held_maneuver_rechecks_power_before_resolution"),
+        (CommandGateTest, "test_held_maneuver_rechecks_safe_mode_before_resolution"),
         (CommandGateTest, "test_held_maneuver_power_data_failure_is_denied"),
     ),
     "E11": (

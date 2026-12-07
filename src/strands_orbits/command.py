@@ -1219,6 +1219,12 @@ class CommandGate:
         spec = self.manifests.for_satellite(command.satellite_id).command(command.kind)
         if spec is None or spec.conflict_key is None:
             return self._deny(command, "held command is no longer valid")
+        if (
+            spec.maneuver
+            and self.sim is not None
+            and (not getattr(self.sim, "link_available", True) or getattr(self.sim, "safe_mode", False))
+        ):
+            return self._deny(command, "link unavailable; maneuver disabled")
         if spec.conflict_key in self._conflicts:
             self._held[command_id] = (command, approval)
             result = CommandResult(command_id, "held", "still waiting for conflicting maneuver")
