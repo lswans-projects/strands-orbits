@@ -113,6 +113,24 @@ class FeedStoreTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     store.read(path)
 
+    def test_store_rejects_non_text_record_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = ValidatedFeedStore(Path(directory))
+            path = Path(directory) / "bad.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "source_host": "feed.test",
+                        "fetched_at": "2024-01-01T00:00:00+00:00",
+                        "records": [{"name": "FAKE-SAT", "line1": 123, "line2": "2 line"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                store.read(path)
+
 
 if __name__ == "__main__":
     unittest.main()

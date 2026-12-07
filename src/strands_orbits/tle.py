@@ -65,6 +65,8 @@ class TLE:
             except ValueError as exc:
                 raise TLEError(str(exc)) from exc
         for label, line, prefix in (("line1", self.line1, "1 "), ("line2", self.line2, "2 ")):
+            if not isinstance(line, str):
+                raise TLEError(f"TLE {label} must be text")
             if len(line) != 69:
                 raise TLEError(f"TLE {label} must be 69 characters, got {len(line)}")
             if any(ord(char) > 127 for char in line):
