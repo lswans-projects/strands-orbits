@@ -687,6 +687,13 @@
 - Added the regression to the E11 attack-eval mapping.
 - Full suite: 186 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 84: link restore during e-stop
+
+- Wrote a regression test first. Link restore during e-stop left stale safe-mode state.
+- Saved e-stop state now follows link changes in both directions.
+- Added the regression to the E11 attack-eval mapping.
+- Full suite: 187 tests and 55 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.
