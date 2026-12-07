@@ -595,6 +595,12 @@
 - Added the regression to the D3 attack-eval mapping.
 - Full suite: 174 tests and 50 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
 
+### Cycle 71: store version type
+
+- Wrote a regression test first. The feed store accepted `true` and `1.0` as version one.
+- Store reads now require the integer `1`.
+- Full suite: 175 tests and 53 subtests passed. `hatch run lint` passed. All 37 evals passed. Playwright: 6 passed.
+
 ### Next
 
 - Continue user-flow and policy review for command semantics and mission profiles.

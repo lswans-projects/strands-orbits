@@ -86,7 +86,8 @@ class ValidatedFeedStore:
             raise ValueError("feed store file is not valid JSON") from exc
         if not isinstance(payload, dict) or set(payload) != {"version", "source_host", "fetched_at", "records"}:
             raise ValueError("feed store document has an unexpected shape")
-        if payload["version"] != 1:
+        version = payload["version"]
+        if isinstance(version, bool) or not isinstance(version, int) or version != 1:
             raise ValueError("feed store version is not supported")
         source_host = payload["source_host"]
         if not isinstance(source_host, str) or not _HOST_PATTERN.fullmatch(source_host):

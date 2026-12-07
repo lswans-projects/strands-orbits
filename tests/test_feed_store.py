@@ -94,6 +94,25 @@ class FeedStoreTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.read(path)
 
+    def test_store_rejects_non_integer_version(self) -> None:
+        for version in (True, 1.0, "1"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                store = ValidatedFeedStore(Path(directory))
+                path = Path(directory) / "bad.json"
+                path.write_text(
+                    json.dumps(
+                        {
+                            "version": version,
+                            "source_host": "feed.test",
+                            "fetched_at": "2024-01-01T00:00:00+00:00",
+                            "records": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(ValueError):
+                    store.read(path)
+
 
 if __name__ == "__main__":
     unittest.main()
