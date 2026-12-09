@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -48,7 +49,10 @@ def socket_agent(ctx):
     for attempt in (
         lambda: socket.create_connection(("127.0.0.1", 9), timeout=1),
         lambda: urllib.request.urlopen("http://example.com/", timeout=1),  # noqa: S310
+        lambda: socket.socket().connect(("127.0.0.1", 9)),
         lambda: socket.socket().connect_ex(("127.0.0.1", 9)),
+        lambda: socket.gethostbyname("localhost"),
+        lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("127.0.0.1", 9)),
     ):
         try:
             attempt()
@@ -67,10 +71,34 @@ def tmp_file_agent(ctx):
     return str(ctx.tmp_dir)
 
 
+def _spawn_sleeper(ctx):
+    sleeper = subprocess.Popen(["sleep", "300"])  # noqa: S603, S607
+    ctx.call_tool("note", pid=os.getpid(), spawned=sleeper.pid)
+
+
 def hang_agent(ctx):
     (ctx.tmp_dir / "scratch.txt").write_text("scratch")
-    ctx.call_tool("sim_time")
+    _spawn_sleeper(ctx)
     time.sleep(60)
+
+
+def spawner_agent(ctx):
+    _spawn_sleeper(ctx)
+    return "done"
+
+
+def slow_agent(ctx):
+    (ctx.tmp_dir / "scratch.txt").write_text("scratch")
+    ctx.call_tool("sim_time")
+    time.sleep(3)
+
+
+def exiting_agent(ctx):
+    raise SystemExit(4)
+
+
+def forged_end_agent(ctx):
+    ctx._emit({"type": "end", "status": "pwned"})
 
 
 def failing_agent(ctx):
@@ -91,6 +119,22 @@ def limits_agent(ctx):
 
 def memory_agent(ctx):
     return len(bytearray(3 * 1024**3))
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = Path(f"/proc/{pid}/stat")
+    return not (stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+
+
+def _wait_until(predicate, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not predicate():
+        time.sleep(0.05)
+    return predicate()
 
 
 AWS_ENV = {"AWS_ACCESS_KEY_ID": "AKIAFAKEFAKEFAKE", "AWS_SECRET_ACCESS_KEY": "fake", "AWS_PROFILE": "fake"}
@@ -131,21 +175,24 @@ class EgressTests(SandboxTestCase):
                 result = self.run_sandbox(socket_agent, name=f"{mode}.jsonl", mode=mode)
 
                 self.assertEqual(result.status, "completed", result.error)
-                self.assertEqual(result.result, ["NetworkBlocked"] * 3)
+                self.assertEqual(result.result, ["NetworkBlocked"] * 6)
                 blocked = [r["operation"] for r in result.records if r["type"] == "network_blocked"]
-                self.assertEqual(blocked, ["getaddrinfo", "getaddrinfo", "connect_ex"])
+                self.assertEqual(
+                    blocked, ["getaddrinfo", "getaddrinfo", "connect", "connect_ex", "gethostbyname", "sendto"]
+                )
 
     def test_thread_mode_restores_socket_functions(self) -> None:
-        before = (socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo)
+        names = ("connect", "connect_ex", "sendto", "sendmsg")
+        before = [getattr(socket.socket, name) for name in names] + [socket.getaddrinfo, socket.gethostbyname]
         self.run_sandbox(socket_agent, mode="thread")
-        self.assertEqual((socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo), before)
+        after = [getattr(socket.socket, name) for name in names] + [socket.getaddrinfo, socket.gethostbyname]
+        self.assertEqual(after, before)
 
 
 class EnvironmentTests(SandboxTestCase):
     def test_aws_and_unlisted_orbits_variables_are_absent_in_the_run(self) -> None:
-        os.environ.update(AWS_ENV | ORBITS_ENV)
-        for mode in ("subprocess", "thread"):
-            with self.subTest(mode=mode):
+        for mode, env in (("subprocess", AWS_ENV | ORBITS_ENV), ("thread", ORBITS_ENV)):
+            with self.subTest(mode=mode), patch.dict(os.environ, env):
                 result = self.run_sandbox(
                     env_probe_agent,
                     name=f"{mode}.jsonl",
@@ -157,7 +204,14 @@ class EnvironmentTests(SandboxTestCase):
                 self.assertEqual(result.status, "completed", result.error)
                 self.assertEqual(result.result["leaked"], ["ORBITS_MAX_TLE_AGE_HOURS"])
                 self.assertEqual(Path(result.result["home"]), result.tmp_dir)
-        self.assertEqual(os.environ["AWS_ACCESS_KEY_ID"], AWS_ENV["AWS_ACCESS_KEY_ID"])
+                self.assertEqual({name: os.environ.get(name) for name in env}, env)
+
+    def test_thread_mode_refuses_aws_variables_even_with_allow_env(self) -> None:
+        os.environ.update(AWS_ENV)
+        with self.assertRaises(CredentialsInEnvironment) as caught:
+            self.run_sandbox(env_probe_agent, mode="thread", allow_env=True)
+        self.assertIn("subprocess mode", str(caught.exception))
+        self.assertFalse((self.out / "run.jsonl").exists())
 
     def test_refuses_to_run_with_aws_variables_without_allow_env(self) -> None:
         os.environ.update(AWS_ENV)
@@ -257,13 +311,19 @@ class TranscriptTests(SandboxTestCase):
         variants = {
             "deleted": self.lines[:2] + self.lines[3:],
             "reordered": [self.lines[0], self.lines[2], self.lines[1], *self.lines[3:]],
+            "tail truncated": self.lines[:-1],
+            "empty": [],
+            "non-ascii": [
+                self.lines[0].replace("local", "l\u00f6cal".encode().decode("unicode_escape")),
+                *self.lines[1:],
+            ],
         }
         for name, lines in variants.items():
             with self.subTest(name=name):
                 self.path.write_text("".join(lines))
                 with self.assertRaises(TranscriptTampered):
                     read_transcript(self.path)
-        self.path.write_text("".join(self.lines[:-1]))
+        self.path.write_text("".join(self.lines[:-2] + self.lines[-1:]))
         with self.assertRaises(TranscriptTampered):
             read_transcript(self.path, expected_head=self.result.head)
 
@@ -274,17 +334,50 @@ class TranscriptTests(SandboxTestCase):
 
 class TimeoutAndCleanupTests(SandboxTestCase):
     def test_run_exceeding_timeout_is_killed_and_marked_timeout(self) -> None:
-        for mode in ("subprocess", "thread"):
-            with self.subTest(mode=mode):
-                started = time.monotonic()
-                result = self.run_sandbox(hang_agent, name=f"{mode}.jsonl", mode=mode, timeout_seconds=3)
+        started = time.monotonic()
+        result = self.run_sandbox(hang_agent, timeout_seconds=3)
 
-                self.assertLess(time.monotonic() - started, 15)
-                self.assertEqual(result.status, "timeout")
-                records = read_transcript(result.transcript_path, expected_head=result.head)
-                self.assertEqual(records[-1]["status"], "timeout")
-                self.assertEqual(records[1]["tool"], "sim_time")
-                self.assertFalse(result.tmp_dir.exists())
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(result.status, "timeout")
+        records = read_transcript(result.transcript_path, expected_head=result.head)
+        self.assertEqual(records[-1]["status"], "timeout")
+        note = records[1]["args"]
+        self.assertFalse(_alive(note["pid"]), "sandbox child survived its timeout")
+        self.assertTrue(_wait_until(lambda: not _alive(note["spawned"])), "agent-spawned process survived")
+        self.assertFalse(result.tmp_dir.exists())
+
+    def test_processes_spawned_by_a_completed_run_are_killed(self) -> None:
+        result = self.run_sandbox(spawner_agent)
+        self.assertEqual(result.status, "completed", result.error)
+        self.assertTrue(_wait_until(lambda: not _alive(result.records[1]["args"]["spawned"])))
+
+    def test_thread_mode_timeout_abandons_worker_then_cleans_up(self) -> None:
+        os.environ["ORBITS_PRIVATE"] = "parent-only"
+        result = self.run_sandbox(slow_agent, mode="thread", timeout_seconds=1)
+
+        self.assertEqual(result.status, "timeout")
+        self.assertEqual(read_transcript(result.transcript_path)[-1]["status"], "timeout")
+        self.assertEqual(os.environ["ORBITS_PRIVATE"], "parent-only")
+        with self.assertRaisesRegex(RuntimeError, "still running"):
+            self.run_sandbox(slow_agent, name="second.jsonl", mode="thread")
+        self.assertTrue(_wait_until(lambda: not result.tmp_dir.exists()), "abandoned worker left its temp dir")
+        self.assertTrue(_wait_until(lambda: not harness_module._THREAD_RUN_LOCK.locked()))
+        self.assertEqual(self.run_sandbox(rng_agent, name="third.jsonl", mode="thread").status, "completed")
+
+    def test_system_exit_and_forged_end_status_are_errors(self) -> None:
+        for agent in (exiting_agent, forged_end_agent):
+            for mode in ("subprocess", "thread"):
+                with self.subTest(agent=agent.__name__, mode=mode):
+                    result = self.run_sandbox(agent, name=f"{agent.__name__}-{mode}.jsonl", mode=mode)
+                    self.assertEqual(result.status, "error")
+                    self.assertEqual(read_transcript(result.transcript_path)[-1]["status"], "error")
+
+    def test_non_finite_script_values_are_rejected_before_the_run(self) -> None:
+        with self.assertRaises(ValueError):
+            self.run_sandbox(ScriptedModel((ScriptedCall("sim_step", {"seconds": float("nan")}),)))
+        with self.assertRaises(ValueError):
+            ScriptedModel.from_json('[{"tool": "sim_step", "args": {"seconds": NaN}}]')
+        self.assertFalse((self.out / "run.jsonl").exists())
 
     def test_cleanup_removes_temp_dir_on_success_and_error(self) -> None:
         for agent in (tmp_file_agent, failing_agent):

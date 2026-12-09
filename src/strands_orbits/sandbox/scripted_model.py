@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from .harness import SandboxContext
 
 
+def _reject_constant(name: str) -> None:
+    raise ValueError(f"script contains {name}, which a transcript cannot record")
+
+
 @dataclass(frozen=True)
 class ScriptedCall:
     tool: str
@@ -31,11 +35,15 @@ class ScriptedModel:
         return [ctx.call_tool(call.tool, **dict(call.args)) for call in self.calls]
 
     def to_json(self) -> str:
-        return json.dumps([{"tool": call.tool, "args": dict(call.args)} for call in self.calls], sort_keys=True)
+        return json.dumps(
+            [{"tool": call.tool, "args": dict(call.args)} for call in self.calls],
+            sort_keys=True,
+            allow_nan=False,
+        )
 
     @classmethod
     def from_json(cls, text: str) -> ScriptedModel:
-        raw = json.loads(text)
+        raw = json.loads(text, parse_constant=_reject_constant)
         if not isinstance(raw, list):
             raise ValueError("script must be a JSON list")
         calls = []

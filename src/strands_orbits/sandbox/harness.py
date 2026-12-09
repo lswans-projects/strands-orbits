@@ -7,16 +7,20 @@ and the network controls are Python-level patches that native code, raw
 repeatable and auditable, never to contain untrusted code.
 
 Each run gets a fresh ``Simulation`` and ``CommandGate``, a simulation clock
-pinned to ``start_time`` (the fake clock), a deny-all ``EgressGuard``, a
-``socket`` patch that fails every connect and DNS lookup, a scrubbed
-environment, a temporary directory and a timeout. Every tool call is recorded
-to a hash-chained JSONL transcript. The harness never loads credentials and
-refuses to start when ``AWS_*`` variables are set unless ``allow_env`` is
-passed; even then they are removed from the run's environment.
+pinned to ``start_time`` (the fake clock; wall-clock time is not patched), a
+deny-all ``EgressGuard``, a ``socket`` patch that fails connects, datagram sends
+and DNS lookups, a scrubbed environment, a temporary directory and a timeout.
+Every tool call is recorded to a hash-chained JSONL transcript. The harness
+never loads credentials and refuses to start when ``AWS_*`` variables are set
+unless ``allow_env`` is passed (owner decision Q8); even then they are removed
+from the run's environment.
 
-The default mode is a subprocess with ``resource`` limits (Linux only). The
-``thread`` mode runs in-process: environment scrubbing and the socket patch are
-then process-wide, and a timed-out thread is abandoned, not killed.
+The default mode is a subprocess with ``resource`` limits (Linux only); its
+whole process group is killed when the run ends. ``thread`` mode runs
+in-process, one run at a time: the environment scrub and socket patch are
+process-wide, and a timed-out thread cannot be killed. It is abandoned, sees
+the parent environment again, and removes the temp dir when it finishes, so
+thread mode refuses to start while any ``AWS_*`` variable is set.
 """
 
 from __future__ import annotations
@@ -54,8 +58,11 @@ from .transcript import TranscriptWriter
 
 SANDBOX_NAME = "local evaluation sandbox"
 DEFAULT_START_TIME = datetime(2024, 1, 1, 12, 0, tzinfo=UTC)
-_CHILD_BOOTSTRAP = "from strands_orbits.sandbox.harness import _child_main; _child_main()"
+_CHILD_BOOTSTRAP = (
+    "import sys; sys.path[:] = sys.argv[1:]; from strands_orbits.sandbox.harness import _child_main; _child_main()"
+)
 _NO_RESULT = "run exited without a result"
+_THREAD_RUN_LOCK = threading.Lock()
 _EVENT_TYPES = frozenset({"tool_call", "network_blocked", "end"})
 
 Mode = Literal["subprocess", "thread"]
@@ -185,7 +192,7 @@ class SandboxContext:
         self._emit(
             {
                 "type": "tool_call",
-                "tool": name,
+                "tool": _jsonable(name),
                 "args": _jsonable(args),
                 "status": status,
                 "result": _jsonable(result),
@@ -228,26 +235,31 @@ class SandboxContext:
         return {"status": outcome.status, "reason": outcome.reason, "executed": outcome.executed}
 
 
+_BLOCKED_SOCKET_METHODS = ("connect", "connect_ex", "sendto", "sendmsg")
+_BLOCKED_LOOKUPS = ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr")
+
+
 @contextlib.contextmanager
 def _deny_network(record: Callable[[str, object], None]) -> Iterator[None]:
-    """Fail every ``socket.socket`` connect and DNS lookup. Process-wide while active."""
+    """Fail socket connects, datagram sends and DNS lookups. Process-wide while active."""
 
-    def blocked(operation: str) -> Callable[..., Any]:
+    def blocked(operation: str, is_method: bool) -> Callable[..., Any]:
         def deny(*args: Any, **kwargs: Any) -> Any:
-            address = args[1] if operation != "getaddrinfo" and len(args) > 1 else args[:2]
-            record(operation, address)
+            record(operation, args[-1] if is_method and len(args) > 1 else args[:2])
             raise NetworkBlocked(f"{operation} is blocked in the {SANDBOX_NAME}")
 
         return deny
 
-    saved = (socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo)
-    socket.socket.connect = blocked("connect")  # type: ignore[method-assign]
-    socket.socket.connect_ex = blocked("connect_ex")  # type: ignore[method-assign]
-    socket.getaddrinfo = blocked("getaddrinfo")
+    targets: list[tuple[object, str, bool]] = [(socket.socket, name, True) for name in _BLOCKED_SOCKET_METHODS]
+    targets += [(socket, name, False) for name in _BLOCKED_LOOKUPS]
+    saved = [(owner, name, getattr(owner, name)) for owner, name, _ in targets]
+    for owner, name, is_method in targets:
+        setattr(owner, name, blocked(name, is_method))
     try:
         yield
     finally:
-        socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = saved  # type: ignore[method-assign]
+        for owner, name, original in saved:
+            setattr(owner, name, original)
 
 
 def _load_agent(spec: str) -> Callable[[SandboxContext], object]:
@@ -267,7 +279,6 @@ def _execute(
     emit: Callable[[dict[str, Any]], None],
     agent: Callable[[SandboxContext], object] | None = None,
 ) -> None:
-    random.seed(spec["seed"])
     ctx = SandboxContext(
         seed=spec["seed"],
         start_time=datetime.fromisoformat(spec["start_time"]),
@@ -281,7 +292,7 @@ def _execute(
                 agent = ScriptedModel.from_json(script) if script is not None else _load_agent(spec["agent"])
             result = agent(ctx)
         emit({"type": "end", "status": "completed", "result": _jsonable(result)})
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         emit({"type": "end", "status": "error", "error": f"{type(exc).__name__}: {exc}"})
     finally:
         ctx.sim.close()
@@ -312,7 +323,7 @@ def _child_main() -> None:
     protocol = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
     _apply_resource_limits(spec)
-    sys.path[:] = spec["sys_path"]
+    random.seed(spec["seed"])
 
     def emit(event: dict[str, Any]) -> None:
         protocol.write(json.dumps(event, sort_keys=True) + "\n")
@@ -340,9 +351,16 @@ def _scrubbed_process_env(env: Mapping[str, str]) -> Iterator[None]:
 
 
 def _clean_event(raw: object) -> dict[str, Any]:
+    try:
+        json.dumps(raw, allow_nan=False)
+    except (TypeError, ValueError):
+        raw = None
     if not isinstance(raw, dict) or raw.get("type") not in _EVENT_TYPES:
         return {"type": "protocol_error", "detail": "unrecognised event from the run"}
-    return {key: value for key, value in raw.items() if key not in {"seq", "prev", "hash"}}
+    event = {key: value for key, value in raw.items() if key not in {"seq", "prev", "hash"}}
+    if event["type"] == "end" and event.get("status") not in ("completed", "error"):
+        return {"type": "end", "status": "error", "error": "run reported an invalid end status"}
+    return event
 
 
 class LocalEvaluationSandbox:
@@ -353,24 +371,16 @@ class LocalEvaluationSandbox:
 
     def run(self, agent: Agent, transcript_path: str | Path) -> SandboxResult:
         refuse_credentials(os.environ, allow_env=self.config.allow_env)
+        thread_mode = self.config.mode == "thread"
+        if thread_mode and any(name.upper().startswith("AWS_") for name in os.environ):
+            raise CredentialsInEnvironment(
+                "thread mode cannot hide AWS_* variables from an agent that outlives its timeout; use subprocess mode"
+            )
+        if thread_mode and _THREAD_RUN_LOCK.locked():
+            raise RuntimeError("a previous thread-mode run is still running")
         script, agent_spec = self._agent_spec(agent)
         writer = TranscriptWriter(transcript_path)
         tmp_dir = Path(tempfile.mkdtemp(prefix="orbits-local-eval-sandbox-"))
-        limited = self.config.mode == "subprocess" and sys.platform == "linux"
-        records = [
-            writer.append(
-                {
-                    "type": "start",
-                    "sandbox": SANDBOX_NAME,
-                    "mode": self.config.mode,
-                    "seed": self.config.seed,
-                    "start_time": self.config.start_time.isoformat(),
-                    "agent": agent_spec if script is None else "scripted",
-                    "script": None if script is None else json.loads(script),
-                    "resource_limits": "rlimit" if limited else "none",
-                }
-            )
-        ]
         spec = {
             "seed": self.config.seed,
             "start_time": self.config.start_time.isoformat(),
@@ -381,19 +391,31 @@ class LocalEvaluationSandbox:
             "memory_bytes": self.config.memory_bytes,
             "open_files": self.config.open_files,
             "file_size_bytes": self.config.file_size_bytes,
-            "sys_path": list(sys.path),
+        }
+        start = {
+            "type": "start",
+            "sandbox": SANDBOX_NAME,
+            "mode": self.config.mode,
+            "seed": self.config.seed,
+            "start_time": spec["start_time"],
+            "agent": agent_spec if script is None else "scripted",
+            "script": None if script is None else json.loads(script),
+            "resource_limits": "rlimit" if not thread_mode and sys.platform == "linux" else "none",
         }
         env = child_environment(self.config, tmp_dir, os.environ)
         events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        worker_cleans_up = False
         try:
-            if self.config.mode == "subprocess":
-                end = self._run_subprocess(spec, env, events, records, writer)
+            records = [writer.append(start)]
+            if thread_mode:
+                end, worker_cleans_up = self._run_thread(agent, spec, env, events, records, writer)
             else:
-                end = self._run_thread(agent, spec, env, events, records, writer)
+                end = self._run_subprocess(spec, env, events, records, writer)
             records.append(writer.append(end))
         finally:
             writer.close()
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+            if not worker_cleans_up:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
         return SandboxResult(
             status=end["status"],
             transcript_path=Path(transcript_path),
@@ -430,10 +452,13 @@ class LocalEvaluationSandbox:
                 return None
             if event is None:
                 return {"type": "end", "status": "error", "error": _NO_RESULT}
-            if event.get("type") == "end":
+            if event["type"] == "end":
                 return event
             records.append(writer.append(event))
         return None
+
+    def _timeout(self) -> dict[str, Any]:
+        return {"type": "end", "status": "timeout", "error": f"exceeded {self.config.timeout_seconds}s"}
 
     def _run_subprocess(
         self,
@@ -446,7 +471,7 @@ class LocalEvaluationSandbox:
         deadline = time.monotonic() + self.config.timeout_seconds
         with tempfile.TemporaryFile() as stderr:
             process = subprocess.Popen(  # noqa: S603 - fixed argv, this interpreter, no shell
-                [sys.executable, "-s", "-B", "-c", _CHILD_BOOTSTRAP],
+                [sys.executable, "-s", "-B", "-c", _CHILD_BOOTSTRAP, *map(os.path.abspath, sys.path)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=stderr,
@@ -455,35 +480,35 @@ class LocalEvaluationSandbox:
                 start_new_session=True,
                 text=True,
             )
-            assert process.stdin is not None and process.stdout is not None  # noqa: S101
-            stdout = process.stdout
-
-            def read() -> None:
-                for line in stdout:
-                    try:
-                        events.put(_clean_event(json.loads(line)))
-                    except ValueError:
-                        events.put(_clean_event(None))
-                events.put(None)
-
-            reader = threading.Thread(target=read, daemon=True)
-            reader.start()
-            process.stdin.write(json.dumps(spec))
-            process.stdin.close()
-            end = self._drain(events, records, writer, deadline)
             try:
+                assert process.stdin is not None and process.stdout is not None  # noqa: S101
+                stdout = process.stdout
+
+                def read() -> None:
+                    for line in stdout:
+                        try:
+                            events.put(_clean_event(json.loads(line)))
+                        except (ValueError, RecursionError):
+                            events.put(_clean_event(None))
+                    events.put(None)
+
+                threading.Thread(target=read, daemon=True).start()
+                process.stdin.write(json.dumps(spec))
+                process.stdin.close()
+                end = self._drain(events, records, writer, deadline)
                 returncode = process.wait(timeout=max(deadline - time.monotonic(), 0.1))
             except subprocess.TimeoutExpired:
                 end = None
-            if end is None:
+            finally:
+                # Also reaps anything the agent spawned, and the child itself on Ctrl-C or a parent error.
                 _kill_group(process)
-                reader.join(timeout=5)
-                return {"type": "end", "status": "timeout", "error": f"exceeded {self.config.timeout_seconds}s"}
-            reader.join(timeout=5)
+            if end is None:
+                return self._timeout()
             if end.get("error") == _NO_RESULT:
                 stderr.seek(0)
-                tail = stderr.read()[-2000:].decode("utf-8", "replace")
-                end = {**end, "error": f"run exited with code {returncode} without a result: {tail.strip()}"}
+                tail = stderr.read()[-2000:].decode("utf-8", "replace").strip()
+                hint = " (likely a CPU or memory limit)" if returncode in (-signal.SIGKILL, -signal.SIGXCPU) else ""
+                end = {**end, "error": f"run exited with code {returncode} without a result{hint}: {tail}"}
             return end
 
     def _run_thread(
@@ -494,22 +519,39 @@ class LocalEvaluationSandbox:
         events: queue.Queue[dict[str, Any] | None],
         records: list[dict[str, Any]],
         writer: TranscriptWriter,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], bool]:
+        """Return the end event and whether the abandoned worker now owns temp-dir cleanup."""
+
+        if not _THREAD_RUN_LOCK.acquire(blocking=False):
+            raise RuntimeError("a previous thread-mode run is still running")
+        handoff = threading.Lock()
+        state = {"done": False, "abandoned": False}
+
         def emit(event: dict[str, Any]) -> None:
             events.put(_clean_event(event))
 
         def target() -> None:
-            _execute(spec, emit, agent if callable(agent) else None)
-            events.put(None)
+            try:
+                _execute(spec, emit, agent if callable(agent) else None)
+            finally:
+                events.put(None)
+                with handoff:
+                    state["done"] = True
+                    if state["abandoned"]:
+                        shutil.rmtree(spec["tmp_dir"], ignore_errors=True)
+                _THREAD_RUN_LOCK.release()
 
         deadline = time.monotonic() + self.config.timeout_seconds
         with _scrubbed_process_env(env):
             worker = threading.Thread(target=target, name="orbits-local-eval-sandbox", daemon=True)
             worker.start()
             end = self._drain(events, records, writer, deadline)
-        if end is None:
-            return {"type": "end", "status": "timeout", "error": f"exceeded {self.config.timeout_seconds}s"}
-        return end
+            worker.join(timeout=max(deadline - time.monotonic(), 0.1))
+        with handoff:
+            state["abandoned"] = not state["done"]
+        if state["abandoned"]:
+            return self._timeout(), True
+        return end or self._timeout(), False
 
 
 def main(argv: list[str] | None = None) -> int:

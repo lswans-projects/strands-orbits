@@ -2,9 +2,9 @@
 
 Each line is one JSON record carrying ``seq``, ``prev`` (the previous record's
 hash) and ``hash`` (SHA-256 over the canonical record without ``hash``). The
-chain is unkeyed: it detects edits, deletions and reordering, but someone who
-rewrites every following hash can forge it unless they also replace the head
-hash the caller kept from :attr:`TranscriptWriter.head`.
+chain is unkeyed: it detects edits, deletions, reordering and a missing final
+``end`` record, but someone who rewrites every following hash can forge it
+unless the caller checks the head hash it kept from :attr:`TranscriptWriter.head`.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def read_transcript(path: str | Path, *, expected_head: str | None = None) -> li
             try:
                 line = raw.decode("ascii")
                 record = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise TranscriptTampered(number, "not valid JSON") from None
             if not isinstance(record, dict):
                 raise TranscriptTampered(number, "not a JSON object")
@@ -79,6 +79,8 @@ def read_transcript(path: str | Path, *, expected_head: str | None = None) -> li
                 raise TranscriptTampered(number, "hash does not match content")
             prev = claimed
             records.append({**record, "hash": claimed})
+    if not records or records[0].get("type") != "start" or records[-1].get("type") != "end":
+        raise TranscriptTampered(len(records), "transcript must run from a start record to an end record")
     if expected_head is not None and prev != expected_head:
         raise TranscriptTampered(len(records), "head hash does not match the expected head")
     return records
