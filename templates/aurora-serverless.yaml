@@ -104,6 +104,9 @@ Resources:
       MasterUsername:
         Ref: MasterUsername
       ManageMasterUserPassword: true
+      MasterUserSecret:
+        KmsKeyId:
+          Ref: DatabaseKey
       DBClusterParameterGroupName:
         Ref: DatabaseParameterGroup
       ServerlessV2ScalingConfiguration:
