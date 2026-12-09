@@ -118,6 +118,20 @@ class FrameTests(unittest.TestCase):
         self.assertEqual(len(frames), 8)
         self.assertEqual(len({frame.time for frame in frames}), 8)
 
+    def test_last_frame_never_passes_end(self) -> None:
+        sim, name = _sim()
+        end = EPOCH + timedelta(hours=sim.max_tle_age_hours)
+        frames = build_frames(sim, name, EPOCH, end, step_seconds=sim.max_tle_age_hours * 1800.0 * (1 + 4e-10)).frames
+        self.assertEqual(len(frames), 3)
+        self.assertEqual(frames[-1].time, end)
+
+    def test_pass_search_uses_frame_step(self) -> None:
+        sim, name = _sim()
+        frame_set = build_frames(sim, name, PASS_START, PASS_END, step_seconds=1.0, station=STATION)
+        self.assertEqual(frame_set.pass_warning, "")
+        coarse = build_frames(sim, name, PASS_START, PASS_END, step_seconds=60.0, station=STATION)
+        self.assertIn("requested step 60s", coarse.pass_warning)
+
     def test_single_instant_with_station_has_no_passes(self) -> None:
         sim, name = _sim()
         frame_set = build_frames(sim, name, PASS_START, PASS_START, station=STATION)

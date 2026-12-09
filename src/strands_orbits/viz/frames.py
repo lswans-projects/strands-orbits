@@ -129,13 +129,15 @@ def build_frames(
     if count > MAX_FRAMES:
         raise ValueError(f"{count} frames requested; the limit is {MAX_FRAMES}")
     frames = tuple(
-        RenderFrame.from_estimate(sim.observe(satellite, start_utc + timedelta(seconds=i * step_seconds)))
+        RenderFrame.from_estimate(sim.observe(satellite, min(start_utc + timedelta(seconds=i * step_seconds), end_utc)))
         for i in range(count)
     )
     passes: tuple[PassMarker, ...] = ()
     warning = ""
     if station is not None and end_utc > start_utc:
-        result = sim.find_passes(satellite, station, start_utc, end_utc, elevation_mask_deg=elevation_mask_deg)
+        result = sim.find_passes(
+            satellite, station, start_utc, end_utc, step_seconds=step_seconds, elevation_mask_deg=elevation_mask_deg
+        )
         passes = tuple(
             PassMarker(p.ground_station, p.start, p.end, p.max_elevation_deg, p.model) for p in result.passes
         )
