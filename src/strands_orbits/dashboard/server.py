@@ -1,4 +1,4 @@
-"""Loopback-only JSON dashboard server on stdlib ``http.server``. No file serving, no UI."""
+"""Loopback-only dashboard server on stdlib ``http.server``: JSON routes plus a fixed static allowlist."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import logging
 import socket
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, cast
@@ -22,11 +22,9 @@ from .security import (
     origin_allowed,
 )
 from .settings import DEFAULT_HOST, DEFAULT_PORT, MAX_BODY_BYTES, DashboardSettings
+from .static_files import Handler, StaticFile
 
 logger = logging.getLogger(__name__)
-
-Handler = Callable[[Any], tuple[int, Any]]
-"""Route handler: takes the decoded JSON body (``None`` if empty), returns ``(status, json_value)``."""
 
 
 class _Listener(ThreadingHTTPServer):
@@ -58,9 +56,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         logger.debug("dashboard %s %r", self.address_string(), format % args)
 
     def _send_json(self, status: int, payload: Any, headers: Mapping[str, str] | None = None) -> None:
-        body = json.dumps(payload).encode("utf-8")
+        self._send(status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", headers)
+
+    def _send(self, status: int, body: bytes, content_type: str, headers: Mapping[str, str] | None = None) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for name, value in (headers or {}).items():
@@ -130,7 +130,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             logger.exception("dashboard route %s %s failed", self.command, path)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        self._send_json(status, result)
+        if isinstance(result, StaticFile):
+            self._send(status, result.body, result.content_type)
+        else:
+            self._send_json(status, result)
 
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _dispatch
 
