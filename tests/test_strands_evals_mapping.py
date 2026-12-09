@@ -8,7 +8,7 @@ from evals.strands_adapter import ATTACK_EVAL_IDS, build_experiment, run_attack_
 class StrandsEvalsMappingTest(unittest.TestCase):
     def test_all_44_cases_are_mapped(self) -> None:
         self.assertEqual(len(ATTACK_EVAL_IDS), 44)
-        self.assertEqual(len(set(ATTACK_EVAL_IDS)), 37)
+        self.assertEqual(len(set(ATTACK_EVAL_IDS)), 44)
         self.assertIn("A1", ATTACK_EVAL_IDS)
         self.assertIn("F4", ATTACK_EVAL_IDS)
         self.assertEqual(ATTACK_EVAL_IDS[-7:], tuple(f"S{n}" for n in range(1, 8)))
