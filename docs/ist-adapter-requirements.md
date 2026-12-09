@@ -78,7 +78,7 @@ R14. The plan shall carry `tle_epoch` (or the ephemeris source and age). The ada
 
 R15. Every task still goes through `CommandGate`. The adapter shall never call the tasking API, the satellite, or the twin.
 
-R16. An approval is bound to the task digest (R11 of task-requirements). The adapter shall give each row its own `command_id` and digest. One approval never covers a whole plan.
+R16. An approval is bound to the runtime `Command` digest, which includes the stable `task_digest`. The adapter shall give each row a stable `task_digest` and a first-run `command_id`. The first-run `command_id` is single use. One approval never covers a whole plan or a later run.
 
 R17. A plan-level approval is out of scope for v1. A human may approve each maneuver, or approve a named list of digests. See OD-IST-2.
 
@@ -88,7 +88,7 @@ R19. A `denied`, `held`, `failed`, `expired`, or `unconfirmed` row does not stop
 
 ### Output
 
-R20. `adapt_plan(rows, plan) -> AdaptReport`. The report lists, per row: `command_id`, `ist_key` (`spacecraft_id`, `activity_start`), `task_kind`, and a result of `built`, `skipped`, or `rejected` with a code.
+R20. `adapt_plan(rows, plan) -> AdaptReport`. The report lists, per row: `command_id` (first-run only), `task_digest`, `ist_key` (`spacecraft_id`, `activity_start`), `task_kind`, and a result of `built`, `skipped`, or `rejected` with a code.
 
 R21. Execution results are returned as `TaskResult` (R18 of task-requirements). The adapter adds `ist_key` and `simulation_id` for traceability.
 

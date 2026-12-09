@@ -54,13 +54,13 @@ R9. A `Task` subclass shall declare: `kind` (matches a manifest entry), `paramet
 
 R10. A `Task` subclass shall implement `apply(status) -> status`. It returns the new status after a confirmed success. It shall be pure: no I/O, no clock, no network.
 
-R11. A `Task` instance shall be immutable once built. Its digest shall be stable, so the gate can bind an approval to it.
+R11. A `Task` instance shall be immutable once built. Its digest shall be stable, so the gate can bind an approval to it. The digest covers task kind, typed parameters, and task-declared expiry. It excludes runtime `command_id`, `issued_at`, `requested_by`, and approval fields.
 
 R12. A `Task` shall validate its parameters at build time. Bad input raises before any request.
 
 R13. Every `kind` shall exist in the satellite's `ManifestRegistry`. An unknown `kind` is denied.
 
-R14. A `Task` can run many times. Each run has its own `command_id`.
+R14. A `Task` can run many times. The adapter may supply a first-run `command_id`. The runner uses it only once; every later run gets a fresh `command_id`.
 
 ## 4. satellite_task() (async)
 
@@ -69,7 +69,7 @@ R15. Signature (draft): `async def satellite_task(task: Task, satellite: Satelli
 
 R16. It shall do these steps, in order:
 1. Reject if the e-stop is active, the link is down, or safe mode blocks the kind.
-2. Build a `Command` from the task, with a new `command_id` and the task's expiry.
+2. Build a `Command` from the task. Use the adapter-provided first-run `command_id` if it has not been used; otherwise generate a fresh one. Set the task's expiry.
 3. Take the per-satellite `asyncio.Lock` and the shared-gate lock. Run synchronous `CommandGate.submit` in a worker thread. A denial or hold returns a `TaskResult` of `denied` or `held`. Nothing else is sent.
 4. Pass the gate/service result to `api.adapt(...)`. The adapter reads `SimulatedCommandService`; it never calls `execute` or `issue_receipt`.
 5. Wait for the adapter outcome until `timeout_seconds`. A worker-thread gate call cannot be cancelled safely; after timeout the command is `unconfirmed`, must be expired in the gate, and must not be retried under the same `command_id`.
