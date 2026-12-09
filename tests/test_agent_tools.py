@@ -165,6 +165,19 @@ class AgentToolTest(unittest.TestCase):
             tool(action="clear_estop", human_name="alice")
         with self.assertRaises(ValueError):
             tool(action="direct_send", command_id="x")
+        properties = tool.tool_spec["inputSchema"]["json"]["properties"]
+        self.assertNotIn("approve", tool.tool_spec["description"])
+        self.assertNotIn("clear_estop", tool.tool_spec["description"])
+        self.assertFalse({"human_name", "approved_by", "act_as", "requested_by"} & set(properties))
+
+    def test_gate_tool_schema_has_no_live_argument(self) -> None:
+        sim = self.make_sim()
+        gate = CommandGate(ManifestRegistry.with_default("FAKE-1"), sim=sim)
+        tool = gate.tool
+
+        self.assertNotIn("live", tool.tool_spec["inputSchema"]["json"]["properties"])
+        with self.assertRaises(TypeError):
+            tool(action="submit", command_id="x", satellite_id="FAKE-1", kind="maneuver", live=True)
 
     def test_gate_tool_describe_reflects_sim_estop(self) -> None:
         sim = self.make_sim()

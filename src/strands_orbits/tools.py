@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -15,10 +16,13 @@ from typing import TYPE_CHECKING, Any
 from strands import tool
 
 from .command import Command, HumanApproval
+from .config import _boolean
+from .identity import IdentityError
 from .models import GroundStation, PassSearchResult
 
 if TYPE_CHECKING:
     from .command import CommandGate
+    from .identity import IdentityService
     from .simulation import Satellite, Simulation
 
 
@@ -190,14 +194,22 @@ def satellite_tool(satellite: Satellite) -> Any:
     return satellite_tool
 
 
-def command_gate_tool(gate: CommandGate) -> Any:
-    """Submit commands to the simulated gate without exposing human actions."""
+def command_gate_tool(gate: CommandGate, identity: IdentityService | None = None) -> Any:
+    """Submit commands to the simulated gate without exposing human actions.
+
+    With ``identity``, submit needs a verified token and ``requested_by`` is its subject.
+    Without it, submit is denied when ``ORBITS_REQUIRE_IDENTITY`` is on.
+    """
+
+    def denied(command_id: str, reason: str) -> dict[str, object]:
+        return {"command_id": command_id, "status": "denied", "reason": reason, "executed": False, "volume_name": None}
 
     @tool(
         name="orbits_command_gate",
         description=(
             "Submit commands to the simulation-only gate. "
-            "Actions: describe, submit, estop. Human approvals and e-stop clearance stay outside."
+            "Actions: describe, submit, estop. Submit takes the caller's identity token. "
+            "Human approvals and e-stop clearance stay outside."
         ),
     )
     def gate_tool(
@@ -208,9 +220,9 @@ def command_gate_tool(gate: CommandGate) -> Any:
         parameters_json: str = "{}",
         issued_at: str = "",
         expires_at: str = "",
-        live: bool = False,
         approval_json: str = "",
         reason: str = "",
+        token: str = "",
     ) -> dict[str, object]:
         if action == "describe":
             return {
@@ -224,6 +236,15 @@ def command_gate_tool(gate: CommandGate) -> Any:
             return {"estop_active": True}
         if action != "submit":
             raise ValueError(f"unsupported gate action {action!r}")
+        requested_by = "agent"
+        if identity is None:
+            if _boolean(os.environ, "ORBITS_REQUIRE_IDENTITY", False):
+                return denied(command_id, "identity service required")
+        else:
+            try:
+                requested_by = identity.authorize(token).subject
+            except IdentityError as exc:
+                return denied(command_id, f"identity denied: {exc}")
         if not command_id or not satellite_id or not kind:
             raise ValueError("command_id, satellite_id, and kind are required")
         parameters = _json_object(parameters_json, field="parameters_json")
@@ -233,6 +254,8 @@ def command_gate_tool(gate: CommandGate) -> Any:
         approval = None
         if approval_json:
             approval = HumanApproval.from_mapping(_json_object(approval_json, field="approval_json"))
+            if identity is not None and approval.approved_by.strip().casefold() == requested_by.strip().casefold():
+                return denied(command_id, "approver must differ from requester")
         result = gate.submit(
             Command(
                 command_id=command_id,
@@ -241,7 +264,7 @@ def command_gate_tool(gate: CommandGate) -> Any:
                 parameters=parameters,
                 issued_at=issued,
                 expires_at=expires,
-                live=live,
+                requested_by=requested_by,
             ),
             approval=approval,
         )
