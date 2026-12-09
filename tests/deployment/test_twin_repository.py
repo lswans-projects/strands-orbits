@@ -308,6 +308,52 @@ class TwinRepositoryDatabaseTest(unittest.TestCase):
         self.assertEqual(self.repo.get("FAKE-7"), before)
         self.assert_command_unused("FAKE-CMD-7")
 
+    def test_reentrant_callback_is_rejected_and_rolls_back(self) -> None:
+        before = self.repo.register("FAKE-8")
+
+        def reenter(current: SatelliteStatus) -> SatelliteStatus:
+            self.repo.get("FAKE-8")
+            return current
+
+        with self.assertRaises(TwinRepositoryError):
+            self.repo.apply_confirmed("FAKE-8", command_id="FAKE-CMD-8", expected_version=0, apply=reenter)
+        self.assertEqual(self.repo.get("FAKE-8"), before)
+        self.assert_command_unused("FAKE-CMD-8")
+
+    def test_command_applied_concurrently_raises_command_reused(self) -> None:
+        self.repo.register("FAKE-9A")
+        before = self.repo.register("FAKE-9B")
+        other = TwinRepository(self.conn, clock=lambda: _FIXED_NOW)
+
+        def race(current: SatelliteStatus) -> SatelliteStatus:
+            with psycopg.connect(self.uri) as second:
+                second.execute("SET ROLE orbits_dba")
+                TwinRepository(second, clock=lambda: _FIXED_NOW).apply_confirmed(
+                    "FAKE-9A", command_id="FAKE-CMD-9", expected_version=0, apply=lambda status: status
+                )
+            return replace(current, mode="imaging")
+
+        with self.assertRaises(TwinCommandReused):
+            other.apply_confirmed("FAKE-9B", command_id="FAKE-CMD-9", expected_version=0, apply=race)
+        self.assertEqual(self.repo.get("FAKE-9B"), before)
+        self.assertEqual(self.repo.get("FAKE-9A").last_confirmed_command_id, "FAKE-CMD-9")
+
+    def test_naive_datetimes_are_rejected_on_write(self) -> None:
+        before = self.repo.register("FAKE-10")
+        naive = datetime(2030, 1, 1)
+        naive_clock = TwinRepository(self.conn, clock=lambda: naive)
+        with self.assertRaises(TwinRepositoryError):
+            naive_clock.apply_confirmed("FAKE-10", command_id="FAKE-CMD-10", expected_version=0, apply=lambda s: s)
+        with self.assertRaises(TwinRepositoryError):
+            self.repo.apply_confirmed(
+                "FAKE-10",
+                command_id="FAKE-CMD-10",
+                expected_version=0,
+                apply=lambda current: replace(current, tle_epoch=naive),
+            )
+        self.assertEqual(self.repo.get("FAKE-10"), before)
+        self.assert_command_unused("FAKE-CMD-10")
+
     def assert_command_unused(self, command_id: str) -> None:
         _, rows = self.query("orbits_dba", "SELECT 1 FROM twin.applied_commands WHERE command_id = %s", (command_id,))
         self.assertEqual(rows, [])

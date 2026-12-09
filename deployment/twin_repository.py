@@ -2,11 +2,13 @@
 
 Deployment-only: `strands_orbits` core must not import this module. The
 connection is any DB-API-like object (`cursor()`, `commit()`, `rollback()`)
-using `%s` placeholders, such as psycopg, signed in as the DBA role.
+using `%s` placeholders, such as psycopg, signed in as the DBA role. The
+repository owns the connection: every call ends its transaction.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -33,7 +35,10 @@ _UPDATE_STATUS = (
     "WHERE satellite_id = %s AND version = %s"
 )
 _COMMAND_USED = "SELECT 1 FROM twin.applied_commands WHERE command_id = %s"
-_INSERT_COMMAND = "INSERT INTO twin.applied_commands (command_id, satellite_id, applied_at) VALUES (%s, %s, %s)"
+_INSERT_COMMAND = (
+    "INSERT INTO twin.applied_commands (command_id, satellite_id, applied_at) VALUES (%s, %s, %s) "
+    "ON CONFLICT (command_id) DO NOTHING RETURNING command_id"
+)
 
 
 class TwinRepositoryError(RuntimeError):
@@ -48,12 +53,16 @@ class TwinCommandReused(TwinRepositoryError):
     """The command ID was already applied."""
 
 
-def _utc(value: datetime | None) -> datetime | None:
+def _utc(value: datetime | None, *, require_aware: bool = False) -> datetime | None:
     if value is None:
         return None
     if not isinstance(value, datetime):
         raise TwinRepositoryError("expected a datetime")
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    if value.tzinfo is None:
+        if require_aware:
+            raise TwinRepositoryError("datetimes written to the twin must be timezone-aware")
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _require_text(value: object, name: str) -> str:
@@ -90,9 +99,15 @@ class TwinRepository:
     def __init__(self, connection: object, *, clock: Callable[[], datetime] | None = None) -> None:
         self._connection: Any = connection
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._writer: int | None = None
+
+    def _check_not_reentrant(self) -> None:
+        if self._writer == threading.get_ident():
+            raise TwinRepositoryError("apply callback must not call back into the repository")
 
     def register(self, satellite_id: str) -> SatelliteStatus:
         _require_text(satellite_id, "satellite_id")
+        self._check_not_reentrant()
         try:
             cursor = self._connection.cursor()
             try:
@@ -109,6 +124,7 @@ class TwinRepository:
         return SatelliteStatus(satellite_id)
 
     def get(self, satellite_id: str) -> SatelliteStatus:
+        self._check_not_reentrant()
         try:
             cursor = self._connection.cursor()
             try:
@@ -131,6 +147,7 @@ class TwinRepository:
         apply: Callable[[SatelliteStatus], SatelliteStatus],
     ) -> SatelliteStatus:
         _require_text(command_id, "command_id")
+        self._check_not_reentrant()
         try:
             cursor = self._connection.cursor()
             try:
@@ -163,20 +180,24 @@ class TwinRepository:
             raise TwinConflictError(
                 f"expected version {expected_version} for {satellite_id!r}, found {current.version}"
             )
-        candidate = apply(current)
+        self._writer = threading.get_ident()
+        try:
+            candidate = apply(current)
+        finally:
+            self._writer = None
         if type(candidate) is not SatelliteStatus:
             raise TwinRepositoryError("apply must return a SatelliteStatus")
         if candidate.satellite_id != current.satellite_id:
             raise TwinRepositoryError("apply must not change satellite_id")
         if candidate.version != current.version:
             raise TwinRepositoryError("apply must not change version")
-        now = _utc(self._clock())
+        now = _utc(self._clock(), require_aware=True)
         updated = replace(
             candidate,
             version=current.version + 1,
             last_confirmed_command_id=command_id,
             status_updated_at=now,
-            tle_epoch=_utc(candidate.tle_epoch),
+            tle_epoch=_utc(candidate.tle_epoch, require_aware=True),
         )
         low, high = updated.error_range_km if updated.error_range_km is not None else (None, None)
         cursor.execute(
@@ -203,4 +224,6 @@ class TwinRepository:
         if cursor.rowcount != 1:
             raise TwinConflictError(f"status row for {satellite_id!r} changed during apply")
         cursor.execute(_INSERT_COMMAND, (command_id, satellite_id, now))
+        if cursor.fetchone() is None:
+            raise TwinCommandReused(f"command_id {command_id!r} was applied concurrently")
         return updated
