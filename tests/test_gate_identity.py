@@ -69,6 +69,7 @@ class GateIdentityTest(unittest.TestCase):
         )
 
     def test_requested_by_equals_token_subject(self) -> None:
+        # The approval digest covers requested_by, so it only verifies if the tool used the token subject.
         command = self.command("id-subject", "alice")
         approval = self.gate.approvals.approve(command, "bob", now=FAKE_EPOCH)
 
@@ -96,6 +97,8 @@ class GateIdentityTest(unittest.TestCase):
             result = self.submit(self.tool, command, token=token)
             self.assertEqual(result["status"], "denied")
             self.assertIn("identity", str(result["reason"]))
+            self.assertEqual(self.gate.decision_log[-1]["status"], "denied")
+            self.assertIn("identity", str(self.gate.decision_log[-1]["reason"]))
         self.assertEqual(self.gate.service.execution_count, 0)
 
     def test_revoked_token_denied(self) -> None:
@@ -127,13 +130,14 @@ class GateIdentityTest(unittest.TestCase):
 
     def test_approver_must_differ_from_requester(self) -> None:
         command = self.command("id-self", "alice")
-        for approver in ("alice", " Alice "):
+        for approver in ("alice", " Alice ", "\uff21\uff2c\uff29\uff23\uff25", "alice\u200b", "AL\u0130CE"):
             approval = self.gate.approvals.approve(command, approver, now=FAKE_EPOCH)
             result = self.submit(
                 self.tool, command, token=self.token("alice"), approval_json=json.dumps(approval.as_dict())
             )
             self.assertEqual(result["status"], "denied")
             self.assertIn("approver must differ", str(result["reason"]))
+            self.assertIn("approver must differ", str(self.gate.decision_log[-1]["reason"]))
         self.assertEqual(self.gate.service.execution_count, 0)
 
     def test_require_identity_without_service_fails_closed(self) -> None:
