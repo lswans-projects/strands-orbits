@@ -41,11 +41,11 @@ model). How these map to a `TaskResult` is not decided yet.
 These IDs were OD-016 to OD-021. OD-020 and OD-021 already exist in `OPEN-DECISIONS.md`, and IDs are never
 reused, so the six items moved to OD-050 to OD-055.
 
-| ID | Was | Question | Status |
-|---|---|---|---|
-| OD-050 | OD-016 | Not recovered. Owner to restore the original text. | open |
-| OD-051 | OD-017 | Not recovered. Owner to restore the original text. | open |
-| OD-052 | OD-018 | Not recovered. Owner to restore the original text. | open |
-| OD-053 | OD-019 | Not recovered. Owner to restore the original text. | open |
-| OD-054 | OD-020 | Not recovered. Owner to restore the original text. | open |
-| OD-055 | OD-021 | Not recovered. Owner to restore the original text. | open |
+| ID | Was | Question | Default | Status |
+|---|---|---|---|---|
+| OD-050 | OD-016 | Does `Task` subclass `Satellite`? | Closed: no. | closed |
+| OD-051 | OD-017 | What does "confirmed" mean: the API accepted, or the satellite ran it? | Satellite ran it. Accepted is not enough to change status. | open |
+| OD-052 | OD-018 | What does the twin show after `unconfirmed`? | Last confirmed status, plus an `uncertain` flag. | open |
+| OD-053 | OD-019 | How long is the API timeout, and is it per kind? | 30 seconds, per-kind override. | open |
+| OD-054 | OD-020 | Can an `unconfirmed` command be reconciled later? | Yes, through a read-only API/service status call, then a human decision. | open |
+| OD-055 | OD-021 | Who owns the fixed failure-code list, including the `stale` and `dropped` mappings? | Spacecraft operator, with a demo list in v1; `stale` maps to `expired`. | open |

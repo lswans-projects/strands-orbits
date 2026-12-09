@@ -1,0 +1,2 @@
+- Recovered the OD-050..OD-055 decision text in `docs/task-requirements.md`.
+- Added the IST row-adapter requirements in `docs/ist-adapter-requirements.md`.
