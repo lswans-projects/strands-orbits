@@ -38,6 +38,10 @@ class GeodeticTests(unittest.TestCase):
         self.assertAlmostEqual(pole.latitude_deg, 90.0, places=9)
         self.assertAlmostEqual(pole.altitude_km, 7000.0 - 6356.752314245, places=6)
 
+    def test_antimeridian_longitude(self) -> None:
+        point = ecef_to_geodetic((-7000.0, 1e-9, 0.0))
+        self.assertAlmostEqual(abs(point.longitude_deg), 180.0, places=9)
+
     def test_rejects_non_finite_and_center(self) -> None:
         with self.assertRaises(ValueError):
             ecef_to_geodetic((math.nan, 0.0, 0.0))
@@ -107,14 +111,24 @@ class FrameTests(unittest.TestCase):
         self.assertEqual(len(frames.frames), MAX_FRAMES)
         with self.assertRaises(ValueError):
             build_frames(sim, name, EPOCH, EPOCH + timedelta(seconds=MAX_FRAMES), step_seconds=1.0)
-        with self.assertRaises(ValueError):
-            build_frames(sim, name, EPOCH, EPOCH, max_frames=MAX_FRAMES + 1)
+
+    def test_non_integer_step_keeps_end_frame(self) -> None:
+        sim, name = _sim()
+        frames = build_frames(sim, name, EPOCH, EPOCH + timedelta(seconds=0.7), step_seconds=0.1).frames
+        self.assertEqual(len(frames), 8)
+        self.assertEqual(len({frame.time for frame in frames}), 8)
+
+    def test_single_instant_with_station_has_no_passes(self) -> None:
+        sim, name = _sim()
+        frame_set = build_frames(sim, name, PASS_START, PASS_START, station=STATION)
+        self.assertEqual(len(frame_set.frames), 1)
+        self.assertEqual(frame_set.passes, ())
 
     def test_rejects_bad_ranges(self) -> None:
         sim, name = _sim()
         with self.assertRaises(ValueError):
             build_frames(sim, name, EPOCH, EPOCH - timedelta(seconds=1))
-        for step in (0.0, -1.0, math.nan, math.inf):
+        for step in (0.0, -1.0, 1e-7, 1e-320, math.nan, math.inf):
             with self.assertRaises(ValueError):
                 build_frames(sim, name, EPOCH, EPOCH, step_seconds=step)
 

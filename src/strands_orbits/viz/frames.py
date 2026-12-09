@@ -116,7 +116,6 @@ def build_frames(
     step_seconds: float = 60.0,
     station: GroundStation | None = None,
     elevation_mask_deg: float = 10.0,
-    max_frames: int = MAX_FRAMES,
 ) -> FrameSet:
     """Sample `sim.observe` from start to end; stale TLEs raise TLEAgeExceeded as observe does."""
 
@@ -124,20 +123,18 @@ def build_frames(
     end_utc = as_utc(end)
     if end_utc < start_utc:
         raise ValueError("end must not be before start")
-    if not math.isfinite(step_seconds) or step_seconds <= 0:
-        raise ValueError("step_seconds must be finite and greater than zero")
-    if not 1 <= max_frames <= MAX_FRAMES:
-        raise ValueError(f"max_frames must be between 1 and {MAX_FRAMES}")
-    count = math.floor((end_utc - start_utc).total_seconds() / step_seconds) + 1
-    if count > max_frames:
-        raise ValueError(f"{count} frames requested; the limit is {max_frames}")
+    if not math.isfinite(step_seconds) or step_seconds < 1e-6:
+        raise ValueError("step_seconds must be finite and at least one microsecond")
+    count = math.floor((end_utc - start_utc).total_seconds() / step_seconds + 1e-9) + 1
+    if count > MAX_FRAMES:
+        raise ValueError(f"{count} frames requested; the limit is {MAX_FRAMES}")
     frames = tuple(
         RenderFrame.from_estimate(sim.observe(satellite, start_utc + timedelta(seconds=i * step_seconds)))
         for i in range(count)
     )
     passes: tuple[PassMarker, ...] = ()
     warning = ""
-    if station is not None:
+    if station is not None and end_utc > start_utc:
         result = sim.find_passes(satellite, station, start_utc, end_utc, elevation_mask_deg=elevation_mask_deg)
         passes = tuple(
             PassMarker(p.ground_station, p.start, p.end, p.max_elevation_deg, p.model) for p in result.passes
