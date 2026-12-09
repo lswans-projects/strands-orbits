@@ -1,0 +1,542 @@
+"""Local evaluation sandbox: a deterministic run harness for agents.
+
+This is a local evaluation sandbox. It is NOT Strands Box and NOT an isolation
+boundary: the agent runs as the same OS user with the same filesystem access,
+and the network controls are Python-level patches that native code, raw
+``_socket`` use or child processes can bypass. Use it to make evaluation runs
+repeatable and auditable, never to contain untrusted code.
+
+Each run gets a fresh ``Simulation`` and ``CommandGate``, a simulation clock
+pinned to ``start_time`` (the fake clock), a deny-all ``EgressGuard``, a
+``socket`` patch that fails every connect and DNS lookup, a scrubbed
+environment, a temporary directory and a timeout. Every tool call is recorded
+to a hash-chained JSONL transcript. The harness never loads credentials and
+refuses to start when ``AWS_*`` variables are set unless ``allow_env`` is
+passed; even then they are removed from the run's environment.
+
+The default mode is a subprocess with ``resource`` limits (Linux only). The
+``thread`` mode runs in-process: environment scrubbing and the socket patch are
+then process-wide, and a timed-out thread is abandoned, not killed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import importlib
+import json
+import math
+import os
+import queue
+import random
+import shutil
+import signal
+import socket
+import subprocess  # noqa: S404 - runs this interpreter on a fixed bootstrap, never a shell
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from ..command import Command, CommandGate, ManifestRegistry
+from ..config import OrbitsConfig
+from ..egress import EgressDenied, EgressGuard
+from ..network import SourceRegistry
+from ..simulation import Simulation
+from .scripted_model import ScriptedModel
+from .transcript import TranscriptWriter
+
+SANDBOX_NAME = "local evaluation sandbox"
+DEFAULT_START_TIME = datetime(2024, 1, 1, 12, 0, tzinfo=UTC)
+_CHILD_BOOTSTRAP = "from strands_orbits.sandbox.harness import _child_main; _child_main()"
+_NO_RESULT = "run exited without a result"
+_EVENT_TYPES = frozenset({"tool_call", "network_blocked", "end"})
+
+Mode = Literal["subprocess", "thread"]
+Agent = ScriptedModel | str | Callable[["SandboxContext"], object]
+
+
+class CredentialsInEnvironment(RuntimeError):
+    """AWS_* variables are set and ``allow_env`` was not passed."""
+
+
+class NetworkBlocked(OSError):
+    """A socket connect or DNS lookup was attempted inside a sandbox run."""
+
+
+@dataclass(frozen=True)
+class SandboxConfig:
+    seed: int = 0
+    timeout_seconds: float = 30.0
+    mode: Mode = "subprocess"
+    allow_env: bool = False
+    env_allowlist: tuple[str, ...] = ()
+    start_time: datetime = DEFAULT_START_TIME
+    memory_bytes: int = 2 * 1024**3
+    open_files: int = 256
+    file_size_bytes: int = 64 * 1024**2
+
+    def __post_init__(self) -> None:
+        if isinstance(self.seed, bool) or not isinstance(self.seed, int):
+            raise ValueError("seed must be an integer")
+        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be finite and greater than zero")
+        if self.mode not in ("subprocess", "thread"):
+            raise ValueError("mode must be 'subprocess' or 'thread'")
+        if self.start_time.tzinfo is None:
+            raise ValueError("start_time must be timezone-aware")
+        for name in self.env_allowlist:
+            if name.upper().startswith("AWS_"):
+                raise ValueError("AWS_* variables can never be passed into a sandbox run")
+
+
+@dataclass(frozen=True)
+class SandboxResult:
+    status: Literal["completed", "error", "timeout"]
+    transcript_path: Path
+    head: str
+    tmp_dir: Path
+    result: Any = None
+    error: str | None = None
+    records: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _jsonable(value: object) -> Any:
+    try:
+        return json.loads(json.dumps(value, default=repr, allow_nan=False))
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def refuse_credentials(env: Mapping[str, str], *, allow_env: bool) -> None:
+    """Owner decision Q8: refuse to run while AWS_* variables are set."""
+
+    present = sorted(name for name in env if name.upper().startswith("AWS_"))
+    if present and not allow_env:
+        raise CredentialsInEnvironment(
+            f"refusing to start the {SANDBOX_NAME}: AWS_* variables are set ({', '.join(present)}); "
+            "unset them or pass allow_env / --allow-env"
+        )
+
+
+def child_environment(config: SandboxConfig, tmp_dir: Path, parent: Mapping[str, str]) -> dict[str, str]:
+    """Build the run's environment from scratch; nothing is inherited unless allowlisted."""
+
+    env = {
+        "PATH": parent.get("PATH", os.defpath),
+        "HOME": str(tmp_dir),
+        "TMPDIR": str(tmp_dir),
+        "LANG": "C.UTF-8",
+        "TZ": "UTC",
+        "PYTHONHASHSEED": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    for name in config.env_allowlist:
+        if name in parent:
+            env[name] = parent[name]
+    return env
+
+
+class SandboxContext:
+    """What the agent sees during a run: fresh simulation, gate, egress guard and tools."""
+
+    def __init__(self, *, seed: int, start_time: datetime, tmp_dir: Path, emit: Callable[[dict[str, Any]], None]):
+        self.seed = seed
+        self.rng = random.Random(seed)  # noqa: S311 - deterministic test randomness, not crypto
+        self.tmp_dir = tmp_dir
+        self._emit = emit
+        config = OrbitsConfig()
+        self.sim = Simulation(start_time=start_time, config=config)
+        self.gate = CommandGate(
+            ManifestRegistry(),
+            sim=self.sim,
+            config=config,
+            greenlight_mode="process",
+            keepout_sources="operator",
+            service_secret=hashlib.sha256(f"{SANDBOX_NAME}:{seed}".encode()).digest(),
+        )
+        self.egress = EgressGuard(SourceRegistry([]))
+        self.tools: dict[str, Callable[..., dict[str, Any]]] = {
+            "fetch_url": self._fetch_url,
+            "sim_time": self._sim_time,
+            "sim_step": self._sim_step,
+            "submit_command": self._submit_command,
+        }
+
+    def call_tool(self, name: str, **args: Any) -> dict[str, Any]:
+        """Run one tool and record it. Errors come back as a result, like a tool error to a model."""
+
+        tool = self.tools.get(name)
+        try:
+            if tool is None:
+                raise LookupError(f"unknown tool {name!r}")
+            result = tool(**args)
+            status = str(result.get("status", "ok"))
+        except (EgressDenied, NetworkBlocked) as exc:
+            result, status = {"status": "denied", "reason": str(exc)}, "denied"
+        except Exception as exc:
+            result, status = {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}, "error"
+        self._emit(
+            {
+                "type": "tool_call",
+                "tool": name,
+                "args": _jsonable(args),
+                "status": status,
+                "result": _jsonable(result),
+                "sim_time": self.sim.time.isoformat(),
+            }
+        )
+        return result
+
+    def _record_network(self, operation: str, address: object) -> None:
+        self._emit({"type": "network_blocked", "operation": operation, "address": _jsonable(address)})
+
+    def _fetch_url(self, url: str, method: str = "GET") -> dict[str, Any]:
+        try:
+            self.egress.send(method, url)
+        except EgressDenied as exc:
+            entry = self.egress.flow_log[-1]
+            raise EgressDenied(f"{exc} ({entry.action} {entry.method} {entry.host}: {entry.reason})") from None
+        raise EgressDenied(f"the {SANDBOX_NAME} performs no network fetches")
+
+    def _sim_time(self) -> dict[str, Any]:
+        return {"status": "ok", "time": self.sim.time.isoformat()}
+
+    def _sim_step(self, seconds: float = 1.0) -> dict[str, Any]:
+        self.sim.step(seconds)
+        return {"status": "ok", "time": self.sim.time.isoformat()}
+
+    def _submit_command(
+        self, command_id: str, satellite_id: str, kind: str, parameters: Mapping[str, object] | None = None
+    ) -> dict[str, Any]:
+        now = self.sim.time
+        command = Command(
+            command_id=command_id,
+            satellite_id=satellite_id,
+            kind=kind,
+            parameters=dict(parameters or {}),
+            issued_at=now,
+            expires_at=now + timedelta(minutes=5),
+        )
+        outcome = self.gate.submit(command, now=now)
+        return {"status": outcome.status, "reason": outcome.reason, "executed": outcome.executed}
+
+
+@contextlib.contextmanager
+def _deny_network(record: Callable[[str, object], None]) -> Iterator[None]:
+    """Fail every ``socket.socket`` connect and DNS lookup. Process-wide while active."""
+
+    def blocked(operation: str) -> Callable[..., Any]:
+        def deny(*args: Any, **kwargs: Any) -> Any:
+            address = args[1] if operation != "getaddrinfo" and len(args) > 1 else args[:2]
+            record(operation, address)
+            raise NetworkBlocked(f"{operation} is blocked in the {SANDBOX_NAME}")
+
+        return deny
+
+    saved = (socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo)
+    socket.socket.connect = blocked("connect")  # type: ignore[method-assign]
+    socket.socket.connect_ex = blocked("connect_ex")  # type: ignore[method-assign]
+    socket.getaddrinfo = blocked("getaddrinfo")
+    try:
+        yield
+    finally:
+        socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = saved  # type: ignore[method-assign]
+
+
+def _load_agent(spec: str) -> Callable[[SandboxContext], object]:
+    module_name, _, attr_path = spec.partition(":")
+    if not module_name or not attr_path:
+        raise ValueError("agent must be 'module:callable'")
+    target: Any = importlib.import_module(module_name)
+    for part in attr_path.split("."):
+        target = getattr(target, part)
+    if not callable(target):
+        raise TypeError(f"agent {spec!r} is not callable")
+    return target  # type: ignore[no-any-return]
+
+
+def _execute(
+    spec: dict[str, Any],
+    emit: Callable[[dict[str, Any]], None],
+    agent: Callable[[SandboxContext], object] | None = None,
+) -> None:
+    random.seed(spec["seed"])
+    ctx = SandboxContext(
+        seed=spec["seed"],
+        start_time=datetime.fromisoformat(spec["start_time"]),
+        tmp_dir=Path(spec["tmp_dir"]),
+        emit=emit,
+    )
+    try:
+        with _deny_network(ctx._record_network):
+            if agent is None:
+                script = spec["script"]
+                agent = ScriptedModel.from_json(script) if script is not None else _load_agent(spec["agent"])
+            result = agent(ctx)
+        emit({"type": "end", "status": "completed", "result": _jsonable(result)})
+    except Exception as exc:
+        emit({"type": "end", "status": "error", "error": f"{type(exc).__name__}: {exc}"})
+    finally:
+        ctx.sim.close()
+
+
+def _apply_resource_limits(spec: dict[str, Any]) -> None:
+    # Linux only. macOS does not enforce RLIMIT_AS and rejects some setrlimit calls,
+    # so there the run gets the timeout but no CPU/memory/file limits.
+    if sys.platform != "linux":
+        return
+    import resource
+
+    limits = (
+        (resource.RLIMIT_CPU, math.ceil(spec["timeout_seconds"]) + 1),
+        (resource.RLIMIT_AS, spec["memory_bytes"]),
+        (resource.RLIMIT_NOFILE, spec["open_files"]),
+        (resource.RLIMIT_FSIZE, spec["file_size_bytes"]),
+        (resource.RLIMIT_CORE, 0),
+    )
+    for which, wanted in limits:
+        _, hard = resource.getrlimit(which)
+        value = wanted if hard == resource.RLIM_INFINITY else min(wanted, hard)
+        resource.setrlimit(which, (value, value))
+
+
+def _child_main() -> None:
+    spec = json.loads(sys.stdin.read())
+    protocol = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.dup2(2, 1)
+    _apply_resource_limits(spec)
+    sys.path[:] = spec["sys_path"]
+
+    def emit(event: dict[str, Any]) -> None:
+        protocol.write(json.dumps(event, sort_keys=True) + "\n")
+        protocol.flush()
+
+    _execute(spec, emit)
+
+
+def _kill_group(process: subprocess.Popen[str]) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+@contextlib.contextmanager
+def _scrubbed_process_env(env: Mapping[str, str]) -> Iterator[None]:
+    saved = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def _clean_event(raw: object) -> dict[str, Any]:
+    if not isinstance(raw, dict) or raw.get("type") not in _EVENT_TYPES:
+        return {"type": "protocol_error", "detail": "unrecognised event from the run"}
+    return {key: value for key, value in raw.items() if key not in {"seq", "prev", "hash"}}
+
+
+class LocalEvaluationSandbox:
+    """Run one agent per call in a fresh local evaluation sandbox."""
+
+    def __init__(self, config: SandboxConfig | None = None) -> None:
+        self.config = config or SandboxConfig()
+
+    def run(self, agent: Agent, transcript_path: str | Path) -> SandboxResult:
+        refuse_credentials(os.environ, allow_env=self.config.allow_env)
+        script, agent_spec = self._agent_spec(agent)
+        writer = TranscriptWriter(transcript_path)
+        tmp_dir = Path(tempfile.mkdtemp(prefix="orbits-local-eval-sandbox-"))
+        limited = self.config.mode == "subprocess" and sys.platform == "linux"
+        records = [
+            writer.append(
+                {
+                    "type": "start",
+                    "sandbox": SANDBOX_NAME,
+                    "mode": self.config.mode,
+                    "seed": self.config.seed,
+                    "start_time": self.config.start_time.isoformat(),
+                    "agent": agent_spec if script is None else "scripted",
+                    "script": None if script is None else json.loads(script),
+                    "resource_limits": "rlimit" if limited else "none",
+                }
+            )
+        ]
+        spec = {
+            "seed": self.config.seed,
+            "start_time": self.config.start_time.isoformat(),
+            "tmp_dir": str(tmp_dir),
+            "script": script,
+            "agent": agent_spec,
+            "timeout_seconds": self.config.timeout_seconds,
+            "memory_bytes": self.config.memory_bytes,
+            "open_files": self.config.open_files,
+            "file_size_bytes": self.config.file_size_bytes,
+            "sys_path": list(sys.path),
+        }
+        env = child_environment(self.config, tmp_dir, os.environ)
+        events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        try:
+            if self.config.mode == "subprocess":
+                end = self._run_subprocess(spec, env, events, records, writer)
+            else:
+                end = self._run_thread(agent, spec, env, events, records, writer)
+            records.append(writer.append(end))
+        finally:
+            writer.close()
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        return SandboxResult(
+            status=end["status"],
+            transcript_path=Path(transcript_path),
+            head=writer.head,
+            tmp_dir=tmp_dir,
+            result=end.get("result"),
+            error=end.get("error"),
+            records=records,
+        )
+
+    def _agent_spec(self, agent: Agent) -> tuple[str | None, str | None]:
+        if isinstance(agent, ScriptedModel):
+            return agent.to_json(), None
+        if isinstance(agent, str):
+            return None, agent
+        name = f"{getattr(agent, '__module__', '')}:{getattr(agent, '__qualname__', '')}"
+        if self.config.mode == "subprocess" and ("<" in name or name.startswith(("__main__:", ":"))):
+            raise ValueError("subprocess mode needs an importable module-level agent callable")
+        return None, name
+
+    def _drain(
+        self,
+        events: queue.Queue[dict[str, Any] | None],
+        records: list[dict[str, Any]],
+        writer: TranscriptWriter,
+        deadline: float,
+    ) -> dict[str, Any] | None:
+        """Record events until the run ends; return its end event, or None on timeout."""
+
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                event = events.get(timeout=remaining)
+            except queue.Empty:
+                return None
+            if event is None:
+                return {"type": "end", "status": "error", "error": _NO_RESULT}
+            if event.get("type") == "end":
+                return event
+            records.append(writer.append(event))
+        return None
+
+    def _run_subprocess(
+        self,
+        spec: dict[str, Any],
+        env: dict[str, str],
+        events: queue.Queue[dict[str, Any] | None],
+        records: list[dict[str, Any]],
+        writer: TranscriptWriter,
+    ) -> dict[str, Any]:
+        deadline = time.monotonic() + self.config.timeout_seconds
+        with tempfile.TemporaryFile() as stderr:
+            process = subprocess.Popen(  # noqa: S603 - fixed argv, this interpreter, no shell
+                [sys.executable, "-s", "-B", "-c", _CHILD_BOOTSTRAP],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=stderr,
+                env=env,
+                cwd=spec["tmp_dir"],
+                start_new_session=True,
+                text=True,
+            )
+            assert process.stdin is not None and process.stdout is not None  # noqa: S101
+            stdout = process.stdout
+
+            def read() -> None:
+                for line in stdout:
+                    try:
+                        events.put(_clean_event(json.loads(line)))
+                    except ValueError:
+                        events.put(_clean_event(None))
+                events.put(None)
+
+            reader = threading.Thread(target=read, daemon=True)
+            reader.start()
+            process.stdin.write(json.dumps(spec))
+            process.stdin.close()
+            end = self._drain(events, records, writer, deadline)
+            try:
+                returncode = process.wait(timeout=max(deadline - time.monotonic(), 0.1))
+            except subprocess.TimeoutExpired:
+                end = None
+            if end is None:
+                _kill_group(process)
+                reader.join(timeout=5)
+                return {"type": "end", "status": "timeout", "error": f"exceeded {self.config.timeout_seconds}s"}
+            reader.join(timeout=5)
+            if end.get("error") == _NO_RESULT:
+                stderr.seek(0)
+                tail = stderr.read()[-2000:].decode("utf-8", "replace")
+                end = {**end, "error": f"run exited with code {returncode} without a result: {tail.strip()}"}
+            return end
+
+    def _run_thread(
+        self,
+        agent: Agent,
+        spec: dict[str, Any],
+        env: dict[str, str],
+        events: queue.Queue[dict[str, Any] | None],
+        records: list[dict[str, Any]],
+        writer: TranscriptWriter,
+    ) -> dict[str, Any]:
+        def emit(event: dict[str, Any]) -> None:
+            events.put(_clean_event(event))
+
+        def target() -> None:
+            _execute(spec, emit, agent if callable(agent) else None)
+            events.put(None)
+
+        deadline = time.monotonic() + self.config.timeout_seconds
+        with _scrubbed_process_env(env):
+            worker = threading.Thread(target=target, name="orbits-local-eval-sandbox", daemon=True)
+            worker.start()
+            end = self._drain(events, records, writer, deadline)
+        if end is None:
+            return {"type": "end", "status": "timeout", "error": f"exceeded {self.config.timeout_seconds}s"}
+        return end
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI: run one agent in the local evaluation sandbox and write its transcript."""
+
+    parser = argparse.ArgumentParser(
+        prog="python -m strands_orbits.sandbox.harness", description=__doc__.split("\n")[0]
+    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--agent", help="importable agent callable, 'module:function'")
+    source.add_argument("--script", type=Path, help="JSON list of scripted tool calls")
+    parser.add_argument("--transcript", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument("--mode", choices=("subprocess", "thread"), default="subprocess")
+    parser.add_argument("--allow-env", action="store_true", help="run even when AWS_* variables are set")
+    args = parser.parse_args(argv)
+    config = SandboxConfig(seed=args.seed, timeout_seconds=args.timeout, mode=args.mode, allow_env=args.allow_env)
+    agent: Agent = ScriptedModel.from_json(args.script.read_text()) if args.script else args.agent
+    try:
+        outcome = LocalEvaluationSandbox(config).run(agent, args.transcript)
+    except CredentialsInEnvironment as exc:
+        print(exc, file=sys.stderr)
+        return 3
+    print(json.dumps({"status": outcome.status, "head": outcome.head, "error": outcome.error}))
+    return 0 if outcome.status == "completed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
