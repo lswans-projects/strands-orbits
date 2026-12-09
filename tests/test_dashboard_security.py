@@ -8,6 +8,8 @@ import json
 import os
 import pathlib
 import socket
+import subprocess
+import sys
 import unittest
 from typing import Any
 from unittest import mock
@@ -133,6 +135,18 @@ class ConstructorTest(unittest.TestCase):
             self.addCleanup(server.stop)
             self.assertEqual(server.settings.host, "127.0.0.1")
             self.assertEqual(server._listener.server_address[0], "127.0.0.1")
+
+    def test_defaults_ignore_env_set_before_import(self) -> None:
+        script = (
+            "import inspect\n"
+            "from strands_orbits.dashboard import DashboardServer, DashboardSettings\n"
+            "print(DashboardSettings().host, inspect.signature(DashboardServer).parameters['host'].default)\n"
+        )
+        env = {**os.environ, "ORBITS_DASHBOARD_HOST": "::1"}
+        result = subprocess.run(  # noqa: S603 - fixed interpreter and script
+            [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60, check=True
+        )
+        self.assertEqual(result.stdout.split(), ["127.0.0.1", "127.0.0.1"])
 
     def test_env_override_is_validated(self) -> None:
         self.assertEqual(DashboardSettings.from_env({}), DashboardSettings())
