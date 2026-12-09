@@ -3,6 +3,7 @@ Description: >-
   Strands Orbits Aurora PostgreSQL Serverless v2 production-profile template.
   No pause to zero, writer plus reader in a second AZ, 35-day backups,
   snapshot on delete. Fake data only until export-control review (OD-024).
+  pgaudit needs CREATE EXTENSION pgaudit run once in the database after deploy.
 
 Parameters:
   VpcId:
@@ -23,7 +24,8 @@ Parameters:
   ClusterIdentifier:
     Type: String
     Default: strands-orbits-prod
-    AllowedPattern: "^[a-z][a-z0-9-]{0,62}$"
+    AllowedPattern: "^[a-z](-?[a-z0-9])*$"
+    MaxLength: 63
     Description: Lowercase cluster identifier. Fixes the CloudWatch log group name.
   DatabaseName:
     Type: String
@@ -109,7 +111,7 @@ Resources:
 
   DatabaseLogGroup:
     Type: AWS::Logs::LogGroup
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate
     UpdateReplacePolicy: Retain
     Properties:
       LogGroupName:

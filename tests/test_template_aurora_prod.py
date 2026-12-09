@@ -79,10 +79,13 @@ class AuroraProdTemplateTest(unittest.TestCase):
     def test_two_private_instances_in_different_azs(self) -> None:
         instances = _instances(PROD)
         self.assertEqual(len(instances), 2)
-        tiers = sorted(i["Properties"]["PromotionTier"] for i in instances)
-        self.assertEqual(tiers, [0, 1])
-        azs = {i["Properties"]["AvailabilityZone"]["Ref"] for i in instances}
-        self.assertEqual(azs, {"WriterAvailabilityZone", "ReaderAvailabilityZone"})
+        writer = self.resources["WriterInstance"]
+        reader = self.resources["ReaderInstance"]
+        self.assertEqual(writer["Properties"]["PromotionTier"], 0)
+        self.assertEqual(writer["Properties"]["AvailabilityZone"], {"Ref": "WriterAvailabilityZone"})
+        self.assertEqual(reader["Properties"]["PromotionTier"], 1)
+        self.assertEqual(reader["Properties"]["AvailabilityZone"], {"Ref": "ReaderAvailabilityZone"})
+        self.assertEqual(reader["DependsOn"], "WriterInstance")
         rule = _template(PROD)["Rules"]["InstancesInDifferentAvailabilityZones"]
         self.assertEqual(
             rule["Assertions"][0]["Assert"],
@@ -108,8 +111,8 @@ class AuroraProdTemplateTest(unittest.TestCase):
         self.assertEqual(self.props["KmsKeyId"], {"Ref": "DatabaseKey"})
         parameters = self.resources["DatabaseParameterGroup"]["Properties"]["Parameters"]
         self.assertEqual(parameters["rds.force_ssl"], "1")
-        self.assertIn("pgaudit", parameters["shared_preload_libraries"])
-        self.assertTrue(parameters["pgaudit.log"])
+        self.assertIn("pgaudit", parameters["shared_preload_libraries"].split(","))
+        self.assertEqual(parameters["pgaudit.log"], "ddl,role,write")
 
     def test_log_group_retention_and_key(self) -> None:
         log_group = self.resources["DatabaseLogGroup"]
@@ -122,6 +125,22 @@ class AuroraProdTemplateTest(unittest.TestCase):
         )
         self.assertEqual(self.props["DBClusterIdentifier"], {"Ref": "ClusterIdentifier"})
         self.assertEqual(self.cluster["DependsOn"], "DatabaseLogGroup")
+        self.assertEqual(log_group["DeletionPolicy"], "RetainExceptOnCreate")
+        self.assertEqual(log_group["UpdateReplacePolicy"], "Retain")
+
+    def test_key_policy_lets_logs_use_key_for_cluster_log_group_only(self) -> None:
+        statements = self.resources["DatabaseKey"]["Properties"]["KeyPolicy"]["Statement"]
+        logs = [
+            s for s in statements if s["Principal"].get("Service") == {"Fn::Sub": "logs.${AWS::Region}.amazonaws.com"}
+        ]
+        self.assertEqual(len(logs), 1)
+        self.assertIn("kms:Encrypt", logs[0]["Action"])
+        self.assertIn("kms:GenerateDataKey*", logs[0]["Action"])
+        log_group_name = self.resources["DatabaseLogGroup"]["Properties"]["LogGroupName"]["Fn::Sub"]
+        self.assertEqual(
+            logs[0]["Condition"]["ArnEquals"]["kms:EncryptionContext:aws:logs:arn"],
+            {"Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:" + log_group_name},
+        )
         self.assertEqual(self.props["EnableCloudwatchLogsExports"], ["postgresql"])
 
     def test_data_classification_only_fake_only(self) -> None:
