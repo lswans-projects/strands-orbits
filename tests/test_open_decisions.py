@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OPEN_DECISIONS = ROOT / "OPEN-DECISIONS.md"
 TASK_REQUIREMENTS = ROOT / "docs" / "task-requirements.md"
-ROW_ID = re.compile(r"^\| (OD-\d{3}) \|", re.MULTILINE)
+ROW_ID = re.compile(r"^\|\s*(OD-\d{3})\s*\|", re.MULTILINE)
 
 
 def _row_ids(path: Path) -> list[str]:
@@ -28,7 +28,8 @@ class TaskRequirementsDocTest(unittest.TestCase):
 
     def test_no_second_send_path(self) -> None:
         text = TASK_REQUIREMENTS.read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r"^\d+\..*TaskingAPI\.submit", text, re.MULTILINE))
+        self.assertEqual(text.count("TaskingAPI.submit"), 1)
+        self.assertIn("must not add a second send step such as `TaskingAPI.submit`", text)
         self.assertIn("adapter over `SimulatedCommandService`", text)
 
 

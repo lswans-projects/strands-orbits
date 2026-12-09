@@ -75,8 +75,8 @@ Not decisions, but each needs a named owner before release.
 
 ## Task requirements
 
-OD-050 to OD-055 are the open items in `docs/task-requirements.md` section 10. They are tracked there. Do not
-reuse these IDs here.
+OD-050 to OD-055 are the open items in `docs/task-requirements.md` under "Open decisions". They are tracked
+there. Do not reuse these IDs here.
 
 ## Closed
 
