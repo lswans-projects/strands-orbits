@@ -19,8 +19,9 @@ The default mode is a subprocess with ``resource`` limits (Linux only); its
 whole process group is killed when the run ends. ``thread`` mode runs
 in-process, one run at a time: the environment scrub and socket patch are
 process-wide, and a timed-out thread cannot be killed. It is abandoned, sees
-the parent environment again, and removes the temp dir when it finishes, so
-thread mode refuses to start while any ``AWS_*`` variable is set.
+the parent environment again, keeps the socket patch active for the whole
+process, and removes the temp dir when it finishes (not if the process exits
+first). So thread mode refuses to start while any ``AWS_*`` variable is set.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ from ..egress import EgressDenied, EgressGuard
 from ..network import SourceRegistry
 from ..simulation import Simulation
 from .scripted_model import ScriptedModel
-from .transcript import TranscriptWriter
+from .transcript import GENESIS_HASH, TranscriptWriter
 
 SANDBOX_NAME = "local evaluation sandbox"
 DEFAULT_START_TIME = datetime(2024, 1, 1, 12, 0, tzinfo=UTC)
@@ -92,8 +93,8 @@ class SandboxConfig:
     def __post_init__(self) -> None:
         if isinstance(self.seed, bool) or not isinstance(self.seed, int):
             raise ValueError("seed must be an integer")
-        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be finite and greater than zero")
+        if not 0 < self.timeout_seconds <= threading.TIMEOUT_MAX:
+            raise ValueError("timeout_seconds must be greater than zero and at most threading.TIMEOUT_MAX")
         if self.mode not in ("subprocess", "thread"):
             raise ValueError("mode must be 'subprocess' or 'thread'")
         if self.start_time.tzinfo is None:
@@ -303,7 +304,10 @@ def _apply_resource_limits(spec: dict[str, Any]) -> None:
     # so there the run gets the timeout but no CPU/memory/file limits.
     if sys.platform != "linux":
         return
+    import ctypes
     import resource
+
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: die if the parent is killed
 
     limits = (
         (resource.RLIMIT_CPU, math.ceil(spec["timeout_seconds"]) + 1),
@@ -332,7 +336,7 @@ def _child_main() -> None:
     _execute(spec, emit)
 
 
-def _kill_group(process: subprocess.Popen[str]) -> None:
+def _kill_group(process: subprocess.Popen[bytes]) -> None:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait()
@@ -376,11 +380,50 @@ class LocalEvaluationSandbox:
             raise CredentialsInEnvironment(
                 "thread mode cannot hide AWS_* variables from an agent that outlives its timeout; use subprocess mode"
             )
-        if thread_mode and _THREAD_RUN_LOCK.locked():
-            raise RuntimeError("a previous thread-mode run is still running")
         script, agent_spec = self._agent_spec(agent)
-        writer = TranscriptWriter(transcript_path)
-        tmp_dir = Path(tempfile.mkdtemp(prefix="orbits-local-eval-sandbox-"))
+        if thread_mode and not _THREAD_RUN_LOCK.acquire(blocking=False):
+            raise RuntimeError("a previous thread-mode run is still running")
+        handed_off = False  # set when an abandoned thread-mode worker takes over lock release and cleanup
+
+        def release_lock() -> None:
+            if not handed_off:
+                _THREAD_RUN_LOCK.release()
+
+        def remove_tmp_dir() -> None:
+            if not handed_off:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with contextlib.ExitStack() as cleanup:
+            if thread_mode:
+                cleanup.callback(release_lock)
+            writer = TranscriptWriter(transcript_path)
+            cleanup.callback(writer.close)
+            tmp_dir = Path(tempfile.mkdtemp(prefix="orbits-local-eval-sandbox-"))
+            cleanup.callback(remove_tmp_dir)
+            try:
+                records, end = self._run_in(agent, script, agent_spec, writer, tmp_dir)
+            except BaseException as exc:
+                if writer.head != GENESIS_HASH:
+                    writer.append(
+                        {"type": "end", "status": "error", "error": f"harness interrupted: {type(exc).__name__}"}
+                    )
+                raise
+            handed_off = end.pop("handed_off", False)
+            records.append(writer.append(end))
+        return SandboxResult(
+            status=end["status"],
+            transcript_path=Path(transcript_path),
+            head=writer.head,
+            tmp_dir=tmp_dir,
+            result=end.get("result"),
+            error=end.get("error"),
+            records=records,
+        )
+
+    def _run_in(
+        self, agent: Agent, script: str | None, agent_spec: str | None, writer: TranscriptWriter, tmp_dir: Path
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        thread_mode = self.config.mode == "thread"
         spec = {
             "seed": self.config.seed,
             "start_time": self.config.start_time.isoformat(),
@@ -404,27 +447,10 @@ class LocalEvaluationSandbox:
         }
         env = child_environment(self.config, tmp_dir, os.environ)
         events: queue.Queue[dict[str, Any] | None] = queue.Queue()
-        worker_cleans_up = False
-        try:
-            records = [writer.append(start)]
-            if thread_mode:
-                end, worker_cleans_up = self._run_thread(agent, spec, env, events, records, writer)
-            else:
-                end = self._run_subprocess(spec, env, events, records, writer)
-            records.append(writer.append(end))
-        finally:
-            writer.close()
-            if not worker_cleans_up:
-                shutil.rmtree(tmp_dir, ignore_errors=True)
-        return SandboxResult(
-            status=end["status"],
-            transcript_path=Path(transcript_path),
-            head=writer.head,
-            tmp_dir=tmp_dir,
-            result=end.get("result"),
-            error=end.get("error"),
-            records=records,
-        )
+        records = [writer.append(start)]
+        if thread_mode:
+            return records, self._run_thread(agent, spec, env, events, records, writer)
+        return records, self._run_subprocess(spec, env, events, records, writer)
 
     def _agent_spec(self, agent: Agent) -> tuple[str | None, str | None]:
         if isinstance(agent, ScriptedModel):
@@ -478,7 +504,6 @@ class LocalEvaluationSandbox:
                 env=env,
                 cwd=spec["tmp_dir"],
                 start_new_session=True,
-                text=True,
             )
             try:
                 assert process.stdin is not None and process.stdout is not None  # noqa: S101
@@ -487,13 +512,13 @@ class LocalEvaluationSandbox:
                 def read() -> None:
                     for line in stdout:
                         try:
-                            events.put(_clean_event(json.loads(line)))
+                            events.put(_clean_event(json.loads(line.decode("utf-8"))))
                         except (ValueError, RecursionError):
                             events.put(_clean_event(None))
                     events.put(None)
 
                 threading.Thread(target=read, daemon=True).start()
-                process.stdin.write(json.dumps(spec))
+                process.stdin.write(json.dumps(spec).encode())
                 process.stdin.close()
                 end = self._drain(events, records, writer, deadline)
                 returncode = process.wait(timeout=max(deadline - time.monotonic(), 0.1))
@@ -519,11 +544,9 @@ class LocalEvaluationSandbox:
         events: queue.Queue[dict[str, Any] | None],
         records: list[dict[str, Any]],
         writer: TranscriptWriter,
-    ) -> tuple[dict[str, Any], bool]:
-        """Return the end event and whether the abandoned worker now owns temp-dir cleanup."""
+    ) -> dict[str, Any]:
+        """Return the end event; ``handed_off`` marks an abandoned worker that now owns lock and cleanup."""
 
-        if not _THREAD_RUN_LOCK.acquire(blocking=False):
-            raise RuntimeError("a previous thread-mode run is still running")
         handoff = threading.Lock()
         state = {"done": False, "abandoned": False}
 
@@ -539,7 +562,7 @@ class LocalEvaluationSandbox:
                     state["done"] = True
                     if state["abandoned"]:
                         shutil.rmtree(spec["tmp_dir"], ignore_errors=True)
-                _THREAD_RUN_LOCK.release()
+                        _THREAD_RUN_LOCK.release()
 
         deadline = time.monotonic() + self.config.timeout_seconds
         with _scrubbed_process_env(env):
@@ -550,16 +573,14 @@ class LocalEvaluationSandbox:
         with handoff:
             state["abandoned"] = not state["done"]
         if state["abandoned"]:
-            return self._timeout(), True
-        return end or self._timeout(), False
+            return {**self._timeout(), "handed_off": True}
+        return end or self._timeout()
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI: run one agent in the local evaluation sandbox and write its transcript."""
 
-    parser = argparse.ArgumentParser(
-        prog="python -m strands_orbits.sandbox.harness", description=__doc__.split("\n")[0]
-    )
+    parser = argparse.ArgumentParser(prog="python -m strands_orbits.sandbox.harness", description=SANDBOX_NAME)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--agent", help="importable agent callable, 'module:function'")
     source.add_argument("--script", type=Path, help="JSON list of scripted tool calls")
@@ -581,4 +602,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so cleanup kills the run on SIGTERM
     raise SystemExit(main())

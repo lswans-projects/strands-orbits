@@ -97,6 +97,11 @@ def exiting_agent(ctx):
     raise SystemExit(4)
 
 
+def bad_protocol_bytes_agent(ctx):
+    os.write(3, b"\xff\xfe\n")  # the child's protocol fd
+    return "real-result"
+
+
 def forged_end_agent(ctx):
     ctx._emit({"type": "end", "status": "pwned"})
 
@@ -371,6 +376,54 @@ class TimeoutAndCleanupTests(SandboxTestCase):
                     result = self.run_sandbox(agent, name=f"{agent.__name__}-{mode}.jsonl", mode=mode)
                     self.assertEqual(result.status, "error")
                     self.assertEqual(read_transcript(result.transcript_path)[-1]["status"], "error")
+
+    def test_undecodable_protocol_bytes_are_logged_not_fatal(self) -> None:
+        result = self.run_sandbox(bad_protocol_bytes_agent, timeout_seconds=10)
+        self.assertEqual((result.status, result.result), ("completed", "real-result"))
+        self.assertIn("protocol_error", [record["type"] for record in result.records])
+
+    def test_sigterm_to_cli_parent_kills_the_run(self) -> None:
+        transcript = self.out / "term.jsonl"
+        parent = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-m", "strands_orbits.sandbox.harness", "--agent", "tests.test_sandbox_harness:hang_agent"]
+            + ["--transcript", str(transcript), "--timeout", "60"],
+            cwd=Path(__file__).resolve().parents[1],
+        )
+        self.addCleanup(parent.kill)
+        self.assertTrue(_wait_until(lambda: transcript.exists() and len(transcript.read_text().splitlines()) >= 2))
+        note = json.loads(transcript.read_text().splitlines()[1])["args"]
+        parent.terminate()
+        parent.wait(timeout=10)
+        self.assertTrue(_wait_until(lambda: not _alive(note["pid"])), "run survived SIGTERM to its parent")
+        self.assertTrue(_wait_until(lambda: not _alive(note["spawned"])))
+        self.assertEqual(read_transcript(transcript)[-1]["status"], "error")
+
+    def test_concurrent_thread_runs_lose_cleanly(self) -> None:
+        import threading
+
+        for round_number in range(10):
+            barrier = threading.Barrier(2)
+            errors = []
+
+            def attempt(name, round_number=round_number, barrier=barrier, errors=errors):
+                barrier.wait()
+                try:
+                    self.run_sandbox(rng_agent, name=f"{round_number}-{name}.jsonl", mode="thread")
+                except RuntimeError:
+                    errors.append(name)
+
+            threads = [threading.Thread(target=attempt, args=(name,)) for name in ("a", "b")]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            for name in errors:
+                self.assertFalse((self.out / f"{round_number}-{name}.jsonl").exists())
+
+    def test_timeout_must_fit_threading_limits(self) -> None:
+        for value in (0, -1, float("nan"), float("inf"), 1e10):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxConfig(timeout_seconds=value)
 
     def test_non_finite_script_values_are_rejected_before_the_run(self) -> None:
         with self.assertRaises(ValueError):
