@@ -61,10 +61,16 @@ class SatelliteStatusStore:
         self._lock = threading.Lock()
         self._statuses: dict[str, SatelliteStatus] = {}
         self._used_command_ids: set[str] = set()
+        self._writer: int | None = None
+
+    def _check_not_reentrant(self) -> None:
+        if self._writer == threading.get_ident():
+            raise StatusWriteError("apply callback must not call back into the store")
 
     def register(self, satellite_id: str) -> SatelliteStatus:
         if not isinstance(satellite_id, str) or not satellite_id.strip():
             raise ValueError("satellite_id must be non-empty text")
+        self._check_not_reentrant()
         with self._lock:
             if satellite_id in self._statuses:
                 raise ValueError(f"satellite {satellite_id!r} is already registered")
@@ -73,6 +79,7 @@ class SatelliteStatusStore:
             return status
 
     def get(self, satellite_id: str) -> SatelliteStatus:
+        self._check_not_reentrant()
         with self._lock:
             return self._statuses[satellite_id]
 
@@ -86,6 +93,7 @@ class SatelliteStatusStore:
     ) -> SatelliteStatus:
         if not isinstance(command_id, str) or not command_id.strip():
             raise StatusWriteError("command_id must be non-empty text")
+        self._check_not_reentrant()
         with self._lock:
             current = self._statuses[satellite_id]
             if command_id in self._used_command_ids:
@@ -94,18 +102,25 @@ class SatelliteStatusStore:
                 raise StaleStatusError(
                     f"expected version {expected_version} for {satellite_id!r}, found {current.version}"
                 )
-            candidate = apply(current)
-            if not isinstance(candidate, SatelliteStatus):
+            self._writer = threading.get_ident()
+            try:
+                candidate = apply(current)
+            finally:
+                self._writer = None
+            if type(candidate) is not SatelliteStatus:
                 raise StatusWriteError("apply must return a SatelliteStatus")
             if candidate.satellite_id != current.satellite_id:
                 raise StatusWriteError("apply must not change satellite_id")
             if candidate.version != current.version:
                 raise StatusWriteError("apply must not change version")
+            now = self._clock()
+            if not isinstance(now, datetime):
+                raise StatusWriteError("clock must return a datetime")
             updated = replace(
                 candidate,
                 version=current.version + 1,
                 last_confirmed_command_id=command_id,
-                status_updated_at=self._clock(),
+                status_updated_at=now,
             )
             self._statuses[satellite_id] = updated
             self._used_command_ids.add(command_id)

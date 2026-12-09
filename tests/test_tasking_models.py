@@ -1,8 +1,9 @@
 import ast
 import socket
+import threading
 import unittest
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
@@ -64,6 +65,12 @@ class TaskModelTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _BurnTask(parameters={"delta_v_m_s": 1.0, "targets": [float("inf")]})
         with self.assertRaises(ValueError):
+            _BurnTask(parameters={"delta_v_m_s": 10**400})
+        with self.assertRaises(ValueError):
+            _BurnTask(parameters={"delta_v_m_s": 1, "targets": [10**5000]})
+        with self.assertRaises(ValueError):
+            ChargeSat(command_id="  ", parameters={"target_mode": "sun"})
+        with self.assertRaises(ValueError):
             ChargeSat(parameters={"target_mode": "sun", "bad\nname": "x"})
         with self.assertRaises(ValueError):
             Task()
@@ -91,6 +98,18 @@ class TaskModelTest(unittest.TestCase):
 
         with self.assertRaises(NotImplementedError):
             _Plain().apply(SatelliteStatus("FAKE-1"))
+
+    def test_expiry_is_aware_and_in_digest(self) -> None:
+        params = {"target_mode": "sun"}
+        early = ChargeSat(parameters=params, expires_at=FIXED_TIME)
+        late = ChargeSat(parameters=params, expires_at=FIXED_TIME + timedelta(hours=1))
+        self.assertNotEqual(early.digest(), late.digest())
+        with self.assertRaises(ValueError):
+            ChargeSat(parameters=params, expires_at=datetime(2026, 1, 1))
+        offset = timezone(timedelta(hours=5))
+        task = ChargeSat(parameters=params, expires_at=datetime(2024, 1, 1, 17, 0, tzinfo=offset))
+        self.assertEqual(task.expires_at, FIXED_TIME)
+        self.assertIs(task.expires_at.tzinfo, UTC)
 
 
 class SatelliteStatusTest(unittest.TestCase):
@@ -155,11 +174,38 @@ class SatelliteStatusTest(unittest.TestCase):
             lambda s: replace(s, satellite_id="FAKE-2"),
             lambda s: replace(s, version=s.version + 5),
             lambda s: "not a status",
+            lambda s: (store.get("FAKE-1"), s)[1],
         ):
             with self.assertRaises(StatusWriteError):
                 store.apply_confirmed("FAKE-1", command_id="cmd-1", expected_version=0, apply=bad)
         self.assertEqual(store.get("FAKE-1"), original)
         store.apply_confirmed("FAKE-1", command_id="cmd-1", expected_version=0, apply=lambda s: s)
+
+    def test_apply_confirmed_rejects_non_datetime_clock(self) -> None:
+        store = SatelliteStatusStore(clock=lambda: "now")  # type: ignore[arg-type,return-value]
+        original = store.register("FAKE-1")
+        with self.assertRaises(StatusWriteError):
+            store.apply_confirmed("FAKE-1", command_id="cmd-1", expected_version=0, apply=lambda s: s)
+        self.assertEqual(store.get("FAKE-1"), original)
+
+    def test_concurrent_writes_on_one_version_have_one_winner(self) -> None:
+        store = SatelliteStatusStore(clock=lambda: FIXED_TIME)
+        store.register("FAKE-1")
+        errors: list[Exception] = []
+
+        def write(index: int) -> None:
+            try:
+                store.apply_confirmed("FAKE-1", command_id=f"cmd-{index}", expected_version=0, apply=lambda s: s)
+            except StaleStatusError as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=write, args=(index,)) for index in range(20)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(errors), 19)
+        self.assertEqual(store.get("FAKE-1").version, 1)
 
     def test_apply_raising_leaves_status_unchanged(self) -> None:
         store = SatelliteStatusStore(clock=lambda: FIXED_TIME)
