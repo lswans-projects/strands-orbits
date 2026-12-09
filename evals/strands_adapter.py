@@ -1,4 +1,4 @@
-"""Map the 37 framework-neutral attack evals to Strands Evals.
+"""Map the 44 framework-neutral attack evals to Strands Evals.
 
 This harness runs in the source tree. It uses deterministic checks and does not
 call an LLM judge or an AWS account.
@@ -22,6 +22,7 @@ from tests.test_phase1 import PassSearchTest
 from tests.test_policy_hooks import PolicyHookTest
 from tests.test_schema_skill import SchemaSkillTest
 from tests.test_sim_realism import SimRealismTest
+from tests.test_tasking_security_evals import TaskingSecurityEvalTest
 from tests.test_tle_validation import TLEValidationTest
 
 type TestSpec = tuple[type[unittest.TestCase], str]
@@ -180,6 +181,13 @@ _EVAL_TESTS: dict[str, tuple[TestSpec, ...]] = {
         (HonestOutputEvalTest, "test_f4_pass_shorter_than_step_is_found_or_step_is_reported"),
         (PassSearchTest, "test_pass_search_refuses_excessive_sample_counts"),
     ),
+    "S1": ((TaskingSecurityEvalTest, "test_s1_simulation_only_rejects_live_modes"),),
+    "S2": ((TaskingSecurityEvalTest, "test_s2_identity_is_bound_to_token_subject"),),
+    "S3": ((TaskingSecurityEvalTest, "test_s3_maneuver_needs_matching_approval"),),
+    "S4": ((TaskingSecurityEvalTest, "test_s4_banned_commands_are_denied_and_reported"),),
+    "S5": ((TaskingSecurityEvalTest, "test_s5_logs_carry_metadata_not_parameter_values"),),
+    "S6": ((TaskingSecurityEvalTest, "test_s6_tasking_adapter_is_command_only"),),
+    "S7": ((TaskingSecurityEvalTest, "test_s7_failure_text_is_untrusted"),),
 }
 
 ATTACK_EVAL_IDS = tuple(_EVAL_TESTS)
