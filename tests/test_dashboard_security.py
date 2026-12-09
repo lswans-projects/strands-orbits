@@ -378,15 +378,11 @@ class ShutdownTest(unittest.TestCase):
         client = threading.Thread(target=lambda: _get(server, "/api/slow"))
         client.start()
         self.assertTrue(entered.wait(5))
-        stopper = threading.Thread(target=server.stop)
-        stopper.start()
-        stopper.join(0.3)
-        self.assertTrue(stopper.is_alive())
-        release.set()
-        stopper.join(5)
-        client.join(5)
-        self.assertFalse(stopper.is_alive())
+        # Release well after serve_forever's 0.5 s shutdown poll, so a non-waiting stop() returns first.
+        threading.Timer(1.5, release.set).start()
+        server.stop()
         self.assertTrue(finished.is_set())
+        client.join(5)
 
 
 class NoFileServingTest(DashboardTestCase):
