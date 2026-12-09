@@ -1,0 +1,2 @@
+- Restored the full task requirements in `docs/task-requirements.md`, including the OD-050..OD-055 decision text.
+- Restored the IST row-adapter requirements in `docs/ist-adapter-requirements.md`.

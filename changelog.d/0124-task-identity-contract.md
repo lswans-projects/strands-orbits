@@ -1,0 +1,2 @@
+- Task digests now cover only kind, typed parameters, and task-declared expiry; runtime `command_id`, `issued_at`, `requested_by`, and approval fields are excluded.
+- IST adapter rows carry a stable `task_digest` and a single-use first-run `command_id`; later runs get a fresh `command_id`.
