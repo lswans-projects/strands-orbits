@@ -133,3 +133,42 @@ class ChargeSat(Task):
 
     def apply(self, status: SatelliteStatus) -> SatelliteStatus:
         return replace(status, mode=str(self.parameters["target_mode"]))
+
+
+TASK_RESULT_STATUSES = frozenset({"executed", "queued", "failed", "denied", "held", "expired", "unconfirmed"})
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    command_id: str
+    task_kind: str
+    satellite_id: str
+    status: str
+    version: int | None = None
+    failure_report: object | None = None
+    ist_key: tuple[str, str] | None = None
+    simulation_id: str | None = None
+    stale_plan: bool = False
+
+    def __post_init__(self) -> None:
+        for name in ("command_id", "task_kind", "satellite_id"):
+            if not _is_text(getattr(self, name)):
+                raise ValueError(f"{name} must be non-empty text")
+        if self.status not in TASK_RESULT_STATUSES:
+            raise ValueError(f"unknown task result status: {self.status!r}")
+        if self.version is not None and (
+            isinstance(self.version, bool) or not isinstance(self.version, int) or self.version < 0
+        ):
+            raise ValueError("version must be None or a non-negative int")
+        if not isinstance(self.stale_plan, bool):
+            raise ValueError("stale_plan must be bool")
+        if self.ist_key is not None and not (
+            isinstance(self.ist_key, tuple) and len(self.ist_key) == 2 and all(_is_text(part) for part in self.ist_key)
+        ):
+            raise ValueError("ist_key must be None or a tuple of two non-empty strings")
+        if self.simulation_id is not None and not _is_text(self.simulation_id):
+            raise ValueError("simulation_id must be None or non-empty text")
