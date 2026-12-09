@@ -8,17 +8,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from strands import tool
 
 from .command import Command, HumanApproval
+from .config import _boolean
+from .identity import IdentityError
 from .models import GroundStation, PassSearchResult
 
 if TYPE_CHECKING:
     from .command import CommandGate
+    from .identity import IdentityService
     from .simulation import Satellite, Simulation
 
 
@@ -190,14 +195,24 @@ def satellite_tool(satellite: Satellite) -> Any:
     return satellite_tool
 
 
-def command_gate_tool(gate: CommandGate) -> Any:
-    """Submit commands to the simulated gate without exposing human actions."""
+def _name_key(name: str) -> str:
+    folded = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", name).casefold())
+    return "".join(ch for ch in folded if not ch.isspace() and unicodedata.category(ch) not in {"Cf", "Mn"})
+
+
+def command_gate_tool(gate: CommandGate, identity: IdentityService | None = None) -> Any:
+    """Submit commands to the simulated gate without exposing human actions.
+
+    With ``identity``, submit needs a verified token and ``requested_by`` is its subject.
+    Without it, submit is denied when ``ORBITS_REQUIRE_IDENTITY`` is on.
+    """
 
     @tool(
         name="orbits_command_gate",
         description=(
             "Submit commands to the simulation-only gate. "
-            "Actions: describe, submit, estop. Human approvals and e-stop clearance stay outside."
+            "Actions: describe, submit, estop. Submit takes the caller's identity token. "
+            "Human approvals and e-stop clearance stay outside."
         ),
     )
     def gate_tool(
@@ -208,10 +223,15 @@ def command_gate_tool(gate: CommandGate) -> Any:
         parameters_json: str = "{}",
         issued_at: str = "",
         expires_at: str = "",
-        live: bool = False,
         approval_json: str = "",
         reason: str = "",
+        token: str = "",
     ) -> dict[str, object]:
+        """Run one gate action.
+
+        Args:
+            token: The caller's signed identity token. Required for submit when the gate enforces identity.
+        """
         if action == "describe":
             return {
                 "simulation_only": True,
@@ -224,6 +244,16 @@ def command_gate_tool(gate: CommandGate) -> Any:
             return {"estop_active": True}
         if action != "submit":
             raise ValueError(f"unsupported gate action {action!r}")
+        requested_by = "agent"
+        denial = None
+        if identity is None:
+            if _boolean(os.environ, "ORBITS_REQUIRE_IDENTITY", False):
+                denial = "identity service required"
+        else:
+            try:
+                requested_by = identity.authorize(token).subject
+            except IdentityError as exc:
+                requested_by, denial = "unverified", f"identity denied: {exc}"
         if not command_id or not satellite_id or not kind:
             raise ValueError("command_id, satellite_id, and kind are required")
         parameters = _json_object(parameters_json, field="parameters_json")
@@ -233,18 +263,18 @@ def command_gate_tool(gate: CommandGate) -> Any:
         approval = None
         if approval_json:
             approval = HumanApproval.from_mapping(_json_object(approval_json, field="approval_json"))
-        result = gate.submit(
-            Command(
-                command_id=command_id,
-                satellite_id=satellite_id,
-                kind=kind,
-                parameters=parameters,
-                issued_at=issued,
-                expires_at=expires,
-                live=live,
-            ),
-            approval=approval,
+            if denial is None and identity is not None and _name_key(approval.approved_by) == _name_key(requested_by):
+                denial = "approver must differ from requester"
+        command = Command(
+            command_id=command_id,
+            satellite_id=satellite_id,
+            kind=kind,
+            parameters=parameters,
+            issued_at=issued,
+            expires_at=expires,
+            requested_by=requested_by,
         )
+        result = gate._deny(command, denial) if denial else gate.submit(command, approval=approval)
         return {
             "command_id": result.command_id,
             "status": result.status,
