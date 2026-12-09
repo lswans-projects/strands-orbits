@@ -9,7 +9,7 @@ import unicodedata
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import ClassVar
 
@@ -65,6 +65,7 @@ class Task:
 
     command_id: str = ""
     parameters: Mapping[str, object] = field(default_factory=dict)
+    expires_at: datetime | None = None
 
     kind: ClassVar[str] = ""
     is_maneuver: ClassVar[bool] = False
@@ -96,6 +97,10 @@ class Task:
             self._check_value(name, value)
         frozen = {name: _freeze(value, name) for name, value in params.items()}
         object.__setattr__(self, "parameters", MappingProxyType(frozen))
+        if self.expires_at is not None:
+            if not isinstance(self.expires_at, datetime) or self.expires_at.utcoffset() is None:
+                raise ValueError("expires_at must be a timezone-aware datetime")
+            object.__setattr__(self, "expires_at", self.expires_at.astimezone(UTC))
 
     def _check_value(self, name: str, value: object) -> None:
         types = self.parameter_types.get(name)
@@ -120,6 +125,7 @@ class Task:
             "parameters": _canonical(self.parameters),
             "is_maneuver": self.is_maneuver,
             "expected_duration_s": self.expected_duration.total_seconds(),
+            "expires_at": self.expires_at.isoformat() if self.expires_at is not None else None,
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

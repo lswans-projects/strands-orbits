@@ -3,7 +3,7 @@ import socket
 import threading
 import unittest
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
@@ -98,6 +98,18 @@ class TaskModelTest(unittest.TestCase):
 
         with self.assertRaises(NotImplementedError):
             _Plain().apply(SatelliteStatus("FAKE-1"))
+
+    def test_expiry_is_aware_and_in_digest(self) -> None:
+        params = {"target_mode": "sun"}
+        early = ChargeSat(parameters=params, expires_at=FIXED_TIME)
+        late = ChargeSat(parameters=params, expires_at=FIXED_TIME + timedelta(hours=1))
+        self.assertNotEqual(early.digest(), late.digest())
+        with self.assertRaises(ValueError):
+            ChargeSat(parameters=params, expires_at=datetime(2026, 1, 1))
+        offset = timezone(timedelta(hours=5))
+        task = ChargeSat(parameters=params, expires_at=datetime(2024, 1, 1, 17, 0, tzinfo=offset))
+        self.assertEqual(task.expires_at, FIXED_TIME)
+        self.assertIs(task.expires_at.tzinfo, UTC)
 
 
 class SatelliteStatusTest(unittest.TestCase):
