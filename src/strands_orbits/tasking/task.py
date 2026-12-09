@@ -17,20 +17,28 @@ from ..command import ManifestError, SatelliteManifest
 from .status import SatelliteStatus
 
 
-def _check_name(name: object) -> str:
+def _check_name(name: object, what: str = "parameter name") -> str:
     if not isinstance(name, str) or not name.strip():
-        raise ValueError(f"parameter name must be non-empty text: {name!r}")
+        raise ValueError(f"{what} must be non-empty text: {name!r}")
     if any(unicodedata.category(char).startswith("C") for char in name):
-        raise ValueError(f"parameter name has control characters: {name!r}")
+        raise ValueError(f"{what} has control characters: {name!r}")
     return name
 
 
+def _check_finite(value: int | float, name: str) -> None:
+    try:
+        finite = math.isfinite(float(value))
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError(f"parameter {name!r} must be finite")
+
+
 def _freeze(value: object, name: str) -> object:
-    if value is None or isinstance(value, str | bool | int):
+    if value is None or isinstance(value, str | bool):
         return value
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"parameter {name!r} must be finite")
+    if isinstance(value, int | float):
+        _check_finite(value, name)
         return value
     if isinstance(value, Mapping):
         return MappingProxyType({_check_name(key): _freeze(item, name) for key, item in value.items()})
@@ -73,18 +81,21 @@ class Task:
             raise TypeError("command_id must be text")
         if not self.command_id:
             object.__setattr__(self, "command_id", uuid.uuid4().hex)
+        _check_name(self.command_id, "command_id")
         if not isinstance(self.parameters, Mapping):
             raise TypeError("parameters must be a mapping")
-        names = {_check_name(name) for name in self.parameters}
+        params = dict(self.parameters)
+        names = {_check_name(name) for name in params}
         missing = self.required_parameters - names
         if missing:
             raise ValueError(f"missing parameters for {self.kind}: {sorted(missing)}")
         extra = names - self.allowed_parameters
         if extra:
             raise ValueError(f"unexpected parameters for {self.kind}: {sorted(extra)}")
-        for name, value in self.parameters.items():
+        for name, value in params.items():
             self._check_value(name, value)
-        object.__setattr__(self, "parameters", _freeze(self.parameters, "parameters"))
+        frozen = {name: _freeze(value, name) for name, value in params.items()}
+        object.__setattr__(self, "parameters", MappingProxyType(frozen))
 
     def _check_value(self, name: str, value: object) -> None:
         types = self.parameter_types.get(name)
@@ -97,8 +108,7 @@ class Task:
         if limits is not None:
             if isinstance(value, bool) or not isinstance(value, int | float):
                 raise TypeError(f"parameter {name!r} must be a number")
-            if not math.isfinite(value):
-                raise ValueError(f"parameter {name!r} must be finite")
+            _check_finite(value, name)
             low, high = limits
             if not low <= value <= high:
                 raise ValueError(f"parameter {name!r} must be between {low} and {high}")
