@@ -188,3 +188,16 @@ class TaskResult:
             raise ValueError("ist_key must be None or a tuple of two non-empty strings")
         if self.simulation_id is not None and not _is_text(self.simulation_id):
             raise ValueError("simulation_id must be None or non-empty text")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "command_id": self.command_id,
+            "task_kind": self.task_kind,
+            "satellite_id": self.satellite_id,
+            "status": self.status,
+            "version": self.version,
+            "failure_report": self.failure_report.as_dict() if hasattr(self.failure_report, "as_dict") else None,
+            "ist_key": list(self.ist_key) if self.ist_key else None,
+            "simulation_id": self.simulation_id,
+            "stale_plan": self.stale_plan,
+        }
