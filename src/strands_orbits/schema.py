@@ -317,8 +317,15 @@ BEGIN
         JOIN pg_roles u ON u.oid = m.member
         WHERE u.rolname = '{login}'
             AND (m.admin_option OR r.rolname NOT IN ('{self.agent_role}', 'rds_iam'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_roles u ON u.oid = c.relowner
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE u.rolname = '{login}' AND n.nspname = 'orbits'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n JOIN pg_roles u ON u.oid = n.nspowner WHERE u.rolname = '{login}'
     ) THEN
-        RAISE EXCEPTION 'existing role {login} has rights beyond the agent role';
+        RAISE EXCEPTION 'existing role {login} has attributes, memberships, or objects beyond the agent role';
     END IF;
 END
 $$""",
@@ -334,6 +341,9 @@ $$""",
 
     def _table_statements(self, table: TableSpec) -> list[str]:
         qualified = f"orbits.{self._ident(table.name)}"
+        revoke_from = ", ".join(
+            ["PUBLIC", *(self._ident(role) for role in (self.agent_role, self.agent_login_role) if role is not None)]
+        )
         view = f"orbits.{self._ident(table.view_name)}"
         definitions = [f"{self._ident(column.name)} {column.sql_type}" for column in table.columns]
         definitions.append(
@@ -355,7 +365,7 @@ $$""",
         statements = [
             f"CREATE TABLE IF NOT EXISTS {qualified} ({', '.join(definitions)})",
             f"ALTER TABLE {qualified} OWNER TO {self._ident(self.dba_role)}",
-            f"REVOKE ALL ON {qualified} FROM PUBLIC, {self._ident(self.agent_role)}",
+            f"REVOKE ALL ON {qualified} FROM {revoke_from}",
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON {qualified} TO {self._ident(self.dba_role)}",
         ]
         if insert_columns:
@@ -367,7 +377,7 @@ $$""",
                 f"SELECT {', '.join(view_expressions)} FROM {qualified} "
                 f"WHERE {self._ident(table.tag_column)} IN ('PUBLIC', 'INTERNAL')",
                 f"ALTER VIEW {view} OWNER TO {self._ident(self.dba_role)}",
-                f"REVOKE ALL ON {view} FROM PUBLIC, {self._ident(self.agent_role)}",
+                f"REVOKE ALL ON {view} FROM {revoke_from}",
                 f"GRANT SELECT ON {view} TO {self._ident(self.agent_role)}",
             ]
         )

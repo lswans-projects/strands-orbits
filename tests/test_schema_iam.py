@@ -136,6 +136,7 @@ class SchemaIamTest(unittest.TestCase):
         if self.rds_iam_preexisting:
             self.skipTest("server already has an rds_iam role")
         self.assertEqual(self.admin("SELECT 1 FROM pg_roles WHERE rolname = 'rds_iam'"), [])
+        self.assertTrue(self.is_member(LOGIN, AGENT))
 
     def test_rds_iam_granted_when_role_exists(self) -> None:
         created = not self.admin("SELECT 1 FROM pg_roles WHERE rolname = 'rds_iam'")
@@ -143,30 +144,60 @@ class SchemaIamTest(unittest.TestCase):
             self.admin("CREATE ROLE rds_iam NOLOGIN")
         try:
             self.assertFalse(self.is_member(LOGIN, "rds_iam"))
-            for statement in self.plan.statements:
-                if "rds_iam" in statement and "GRANT rds_iam" in statement:
+            for _ in range(2):
+                for statement in self.plan.statements:
                     self.admin(statement)
             self.assertTrue(self.is_member(LOGIN, "rds_iam"))
+            self.assertTrue(self.is_member(LOGIN, AGENT))
         finally:
             if created:
                 self.admin(f"REVOKE rds_iam FROM {LOGIN}")
                 self.admin("DROP ROLE rds_iam")
 
+    def test_reapply_revokes_direct_grants_on_login_role(self) -> None:
+        self.admin(f"GRANT SELECT ON orbits.iam_telemetry TO {LOGIN}")
+        for statement in self.plan.statements:
+            self.admin(statement)
+        self.assert_login_denied("SELECT component_id FROM orbits.iam_telemetry")
+
+    def test_agent_scratch_tables_do_not_block_reapply(self) -> None:
+        with psycopg.connect(self.uri, user=LOGIN, autocommit=True) as conn:
+            conn.execute("CREATE TABLE agent_work.orbits_iam_scratch (x integer)")
+        try:
+            for statement in self.plan.statements:
+                self.admin(statement)
+        finally:
+            self.admin("DROP TABLE agent_work.orbits_iam_scratch")
+
     def test_existing_login_role_with_extra_rights_is_rejected(self) -> None:
         cases = {
-            "orbits_iam_creator": "CREATE ROLE orbits_iam_creator LOGIN CREATEROLE",
-            "orbits_iam_nologin": "CREATE ROLE orbits_iam_nologin NOLOGIN",
-            "orbits_iam_dbamember": f"CREATE ROLE orbits_iam_dbamember LOGIN IN ROLE {DBA}",
+            "orbits_iam_creator": ["CREATE ROLE orbits_iam_creator LOGIN CREATEROLE"],
+            "orbits_iam_super": ["CREATE ROLE orbits_iam_super LOGIN SUPERUSER"],
+            "orbits_iam_noinherit": ["CREATE ROLE orbits_iam_noinherit LOGIN NOINHERIT"],
+            "orbits_iam_nologin": ["CREATE ROLE orbits_iam_nologin NOLOGIN"],
+            "orbits_iam_dbamember": [f"CREATE ROLE orbits_iam_dbamember LOGIN IN ROLE {DBA}"],
+            "orbits_iam_readall": ["CREATE ROLE orbits_iam_readall LOGIN IN ROLE pg_read_all_data"],
+            "orbits_iam_admin": [
+                "CREATE ROLE orbits_iam_admin LOGIN",
+                f"GRANT {AGENT} TO orbits_iam_admin WITH ADMIN OPTION",
+            ],
+            "orbits_iam_owner": [
+                "CREATE ROLE orbits_iam_owner LOGIN",
+                "CREATE TABLE orbits.orbits_iam_owned (x integer)",
+                "ALTER TABLE orbits.orbits_iam_owned OWNER TO orbits_iam_owner",
+            ],
         }
-        for role, create in cases.items():
+        for role, setup in cases.items():
             with self.subTest(role=role):
-                self.admin(create)
+                for statement in setup:
+                    self.admin(statement)
                 try:
                     with self.assertRaises(psycopg.Error) as caught, psycopg.connect(self.uri) as conn:
                         for statement in _skill(role).plan().statements:
                             conn.execute(statement)
                     self.assertEqual(getattr(caught.exception, "sqlstate", None), "P0001")
                 finally:
+                    self.admin(f"DROP OWNED BY {role}")
                     self.admin(f"DROP ROLE {role}")
 
     def test_plan_sql_sets_no_password_or_admin_attributes(self) -> None:
