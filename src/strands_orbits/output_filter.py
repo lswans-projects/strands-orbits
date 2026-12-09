@@ -14,8 +14,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from .schema import AuroraSchemaSkill, DataTag
+
+if TYPE_CHECKING:
+    from .tasking.task import TaskResult
+
+DEFAULT_FAILURE_CODES = frozenset({"rejected", "uplink", "onboard", "timeout", "unknown"})
 
 
 class DataToolError(Exception):
@@ -52,6 +58,45 @@ class AggregateResult:
 
 
 @dataclass(frozen=True)
+class TaskResultRow:
+    command_id: str
+    task_kind: str
+    satellite_id: str
+    status: str
+    version: int | None
+    failure_code: str | None
+    ist_key: tuple[str, str] | None
+    simulation_id: str | None
+    stale_plan: bool | None
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "command_id": self.command_id,
+            "task_kind": self.task_kind,
+            "satellite_id": self.satellite_id,
+            "status": self.status,
+            "version": self.version,
+            "failure_code": self.failure_code,
+            "ist_key": list(self.ist_key) if self.ist_key else None,
+            "simulation_id": self.simulation_id,
+            "stale_plan": self.stale_plan,
+        }
+
+
+@dataclass(frozen=True)
+class TaskResultBatch:
+    rows: tuple[TaskResultRow, ...]
+    query_index: int
+
+    def as_dict(self) -> dict[str, object]:
+        return {"rows": [row.as_dict() for row in self.rows], "query_index": self.query_index}
+
+
+def _text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+@dataclass(frozen=True)
 class AuditEntry:
     """Metadata only. Never store cell values or blocked column names."""
 
@@ -74,6 +119,7 @@ class ToolOutputFilter:
         min_group_size: int = 5,
         query_limit: int = 10,
         decimals: int = 2,
+        failure_codes: frozenset[str] = DEFAULT_FAILURE_CODES,
     ) -> None:
         if min_group_size < 1:
             raise ValueError("min_group_size must be at least one")
@@ -85,6 +131,7 @@ class ToolOutputFilter:
         self.min_group_size = min_group_size
         self.query_limit = query_limit
         self.decimals = decimals
+        self.failure_codes = frozenset(failure_codes)
         self.query_count = 0
         self.denied_count = 0
         self._audit_log: list[AuditEntry] = []
@@ -294,6 +341,49 @@ class ToolOutputFilter:
             columns=columns,
             rows=output_rows,
             query_index=query_index,
+        )
+
+    def filter_task_results(self, results: Sequence[TaskResult], *, group_size: int) -> TaskResultBatch:
+        """Return metadata-only rows; failure messages, parameters, and raw objects never pass."""
+
+        event = "filter_task_results"
+        category = "task_result"
+        query_index = self._begin(event)
+        materialized = tuple(results)
+        if isinstance(group_size, bool) or not isinstance(group_size, int):
+            self.denied_count += 1
+            self._record(event, "denied", category=category, reason="group_size_mismatch")
+            raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
+        self._check_group_size(group_size, event, category)
+        if len(materialized) != group_size:
+            self.denied_count += 1
+            self._record(event, "denied", category=category, row_count=0, reason="group_size_mismatch")
+            raise GroupTooSmallError(f"groups must contain at least {self.min_group_size} records")
+        rows = tuple(self._task_result_row(result) for result in materialized)
+        self._record(event, "ok", category=category, row_count=len(rows))
+        return TaskResultBatch(rows=rows, query_index=query_index)
+
+    def _task_result_row(self, result: TaskResult) -> TaskResultRow:
+        report = getattr(result, "failure_report", None)
+        failure_code = None
+        if report is not None:
+            code = getattr(report, "code", None)
+            failure_code = code if isinstance(code, str) and code in self.failure_codes else "unknown"
+        ist_key = getattr(result, "ist_key", None)
+        version = getattr(result, "version", None)
+        stale_plan = getattr(result, "stale_plan", None)
+        return TaskResultRow(
+            command_id=_text_or_none(getattr(result, "command_id", None)) or "unknown",
+            task_kind=_text_or_none(getattr(result, "task_kind", None)) or "unknown",
+            satellite_id=_text_or_none(getattr(result, "satellite_id", None)) or "unknown",
+            status=_text_or_none(getattr(result, "status", None)) or "unknown",
+            version=version if isinstance(version, int) and not isinstance(version, bool) and version >= 0 else None,
+            failure_code=failure_code,
+            ist_key=(ist_key[0], ist_key[1])
+            if isinstance(ist_key, tuple) and len(ist_key) == 2 and all(_text_or_none(part) for part in ist_key)
+            else None,
+            simulation_id=_text_or_none(getattr(result, "simulation_id", None)),
+            stale_plan=stale_plan if isinstance(stale_plan, bool) else None,
         )
 
     def scrub_text(
