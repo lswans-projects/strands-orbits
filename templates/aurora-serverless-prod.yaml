@@ -1,0 +1,288 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Strands Orbits Aurora PostgreSQL Serverless v2 production-profile template.
+  No pause to zero, writer plus reader in a second AZ, 35-day backups,
+  snapshot on delete. Fake data only until export-control review (OD-024).
+  pgaudit needs CREATE EXTENSION pgaudit run once in the database after deploy.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC for the private database subnets.
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets covering WriterAvailabilityZone and ReaderAvailabilityZone.
+  ClientSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group allowed to connect to PostgreSQL.
+  WriterAvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Description: Availability Zone for the writer instance.
+  ReaderAvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Description: Availability Zone for the reader instance. Must differ from the writer.
+  ClusterIdentifier:
+    Type: String
+    Default: strands-orbits-prod
+    AllowedPattern: "^[a-z](-?[a-z0-9])*$"
+    MaxLength: 63
+    Description: Lowercase cluster identifier. Fixes the CloudWatch log group name.
+  DatabaseName:
+    Type: String
+    Default: orbitdemo
+    AllowedPattern: "^[a-z][a-z0-9_]{0,62}$"
+    Description: Name of the database.
+  MasterUsername:
+    Type: String
+    Default: orbits_dba
+    AllowedPattern: "^[a-z][a-z0-9_]{0,62}$"
+    Description: DBA user name. The password is managed in Secrets Manager.
+  EngineVersion:
+    Type: String
+    Default: "16.4"
+    Description: Supported Aurora PostgreSQL version for this deployment.
+  ParameterGroupFamily:
+    Type: String
+    Default: aurora-postgresql16
+    Description: Parameter group family matching EngineVersion.
+  MaxCapacity:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    MaxValue: 128
+    Description: Serverless v2 maximum ACUs.
+  DataClassification:
+    Type: String
+    Default: fake-only
+    AllowedValues:
+      - fake-only
+    Description: Data tag. Only fake-only is allowed until OD-024 export-control review closes.
+
+Rules:
+  InstancesInDifferentAvailabilityZones:
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                - Ref: WriterAvailabilityZone
+                - Ref: ReaderAvailabilityZone
+        AssertDescription: Writer and reader must be in different Availability Zones.
+
+Resources:
+  DatabaseKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Strands Orbits production-profile database encryption key.
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableAccountPermissions
+            Effect: Allow
+            Principal:
+              AWS:
+                Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: AllowClusterLogGroup
+            Effect: Allow
+            Principal:
+              Service:
+                Fn::Sub: "logs.${AWS::Region}.amazonaws.com"
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:Describe*
+            Resource: "*"
+            Condition:
+              ArnEquals:
+                kms:EncryptionContext:aws:logs:arn:
+                  Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/rds/cluster/${ClusterIdentifier}/postgresql"
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value:
+            Ref: DataClassification
+
+  DatabaseLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName:
+        Fn::Sub: "/aws/rds/cluster/${ClusterIdentifier}/postgresql"
+      RetentionInDays: 2557
+      KmsKeyId:
+        Fn::GetAtt:
+          - DatabaseKey
+          - Arn
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value:
+            Ref: DataClassification
+
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets for the Strands Orbits database.
+      SubnetIds:
+        Ref: PrivateSubnetIds
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow PostgreSQL only from the client security group.
+      VpcId:
+        Ref: VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId:
+            Ref: ClientSecurityGroupId
+      SecurityGroupEgress: []
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+
+  DatabaseParameterGroup:
+    Type: AWS::RDS::DBClusterParameterGroup
+    Properties:
+      Family:
+        Ref: ParameterGroupFamily
+      Description: Require TLS and load pgaudit for Strands Orbits database connections.
+      Parameters:
+        rds.force_ssl: "1"
+        shared_preload_libraries: pgaudit
+        pgaudit.log: "ddl,role,write"
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+
+  DatabaseCluster:
+    Type: AWS::RDS::DBCluster
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    DependsOn: DatabaseLogGroup
+    Properties:
+      DBClusterIdentifier:
+        Ref: ClusterIdentifier
+      Engine: aurora-postgresql
+      EngineVersion:
+        Ref: EngineVersion
+      DatabaseName:
+        Ref: DatabaseName
+      MasterUsername:
+        Ref: MasterUsername
+      ManageMasterUserPassword: true
+      MasterUserSecret:
+        KmsKeyId:
+          Ref: DatabaseKey
+      DBClusterParameterGroupName:
+        Ref: DatabaseParameterGroup
+      ServerlessV2ScalingConfiguration:
+        MinCapacity: 0.5
+        MaxCapacity:
+          Ref: MaxCapacity
+      StorageEncrypted: true
+      KmsKeyId:
+        Ref: DatabaseKey
+      DBSubnetGroupName:
+        Ref: DatabaseSubnetGroup
+      VpcSecurityGroupIds:
+        - Ref: DatabaseSecurityGroup
+      BackupRetentionPeriod: 35
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      EnableIAMDatabaseAuthentication: true
+      EnableCloudwatchLogsExports:
+        - postgresql
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value:
+            Ref: DataClassification
+
+  WriterInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: aurora-postgresql
+      DBInstanceClass: db.serverless
+      DBClusterIdentifier:
+        Ref: DatabaseCluster
+      AvailabilityZone:
+        Ref: WriterAvailabilityZone
+      PromotionTier: 0
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value:
+            Ref: DataClassification
+
+  ReaderInstance:
+    Type: AWS::RDS::DBInstance
+    DependsOn: WriterInstance
+    Properties:
+      Engine: aurora-postgresql
+      DBInstanceClass: db.serverless
+      DBClusterIdentifier:
+        Ref: DatabaseCluster
+      AvailabilityZone:
+        Ref: ReaderAvailabilityZone
+      PromotionTier: 1
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+      Tags:
+        - Key: Project
+          Value: strands-orbits
+        - Key: Data
+          Value:
+            Ref: DataClassification
+
+Outputs:
+  ClusterEndpoint:
+    Description: Private writer endpoint.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - Endpoint.Address
+  ReaderEndpoint:
+    Description: Private reader endpoint.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - ReadEndpoint.Address
+  ClusterPort:
+    Description: PostgreSQL port.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - Endpoint.Port
+  MasterSecretArn:
+    Description: Secrets Manager ARN for the managed DBA password.
+    Value:
+      Fn::GetAtt:
+        - DatabaseCluster
+        - MasterUserSecret.SecretArn
+  DatabaseSecurityGroupId:
+    Description: Database security group ID.
+    Value:
+      Ref: DatabaseSecurityGroup
+  DatabaseLogGroupName:
+    Description: CloudWatch log group for exported postgresql logs.
+    Value:
+      Ref: DatabaseLogGroup
