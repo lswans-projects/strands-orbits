@@ -45,11 +45,11 @@ class KinematicAttitudeTest(unittest.TestCase):
         for frame in attitude.kinematic_nadir_frames(_samples()):
             self.assertAlmostEqual(_norm(frame.quaternion_bn), 1.0, delta=1e-9)
         for sigma in ((0.0, 0.0, 0.0), (0.1, 0.2, -0.3), (1.0, 0.0, 0.0), (0.4, -0.5, 0.6)):
-            self.assertAlmostEqual(_norm(attitude.mrp_to_quaternion(sigma)), 1.0, delta=1e-9)
+            self.assertAlmostEqual(_norm(attitude._mrp_to_quaternion(sigma)), 1.0, delta=1e-9)
 
     def test_boresight_points_nadir_and_z_is_orbit_normal(self) -> None:
         for (_, state), frame in zip(_samples(), attitude.kinematic_nadir_frames(_samples()), strict=True):
-            self.assertLess(attitude.pointing_error_deg(frame.quaternion_bn, state.position_km), 1e-6)
+            self.assertLess(attitude._pointing_error_deg(frame.quaternion_bn, state.position_km), 1e-6)
             r, v = state.position_km, state.velocity_km_s
             h = (r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0])
             z_axis = _quaternion_to_dcm(frame.quaternion_bn)[2]
@@ -60,7 +60,7 @@ class KinematicAttitudeTest(unittest.TestCase):
         for q in ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0),
                   (half, 0.0, half, 0.0), (0.1, -0.7, 0.5, 0.5)):  # fmt: skip
             expected = attitude._canonical(q)
-            got = attitude.dcm_to_quaternion(_quaternion_to_dcm(expected))
+            got = attitude._dcm_to_quaternion(_quaternion_to_dcm(expected))
             self.assertAlmostEqual(abs(sum(a * b for a, b in zip(got, expected, strict=True))), 1.0, delta=1e-12)
             self.assertGreaterEqual(got[0], 0.0)
 
@@ -82,17 +82,31 @@ class KinematicAttitudeTest(unittest.TestCase):
     def test_rejects_bad_samples(self) -> None:
         state = _samples(0)[0][1]
         other = StateVector(state.position_km, state.velocity_km_s, "GCRS")
-        for bad in ([], [(1.0, state)], [(0.0, state), (0.0, state)], [(0.0, state), (math.nan, state)],
-                    [(0.0, state), (attitude.MAX_SPAN_SECONDS + 1, state)], [(0.0, state), (1.0, other)]):  # fmt: skip
+        rotating = StateVector(state.position_km, state.velocity_km_s, "ITRS")
+        bad_inputs = [
+            [],
+            [(1.0, state)],
+            [(0.0, state), (0.0, state)],
+            [(0.0, state), (math.nan, state)],
+            [(0.0, state), (attitude.MAX_SPAN_SECONDS + 1, state)],
+            [(0.0, state), (1.0, other)],
+            [(0.0, rotating)],
+        ]
+        for bad in bad_inputs:
             with self.assertRaises(ValueError):
                 attitude.kinematic_nadir_frames(bad)
+
+    def test_rejects_span_beyond_basilisk_cap(self) -> None:
+        with self.assertRaises(ValueError):
+            attitude.basilisk_nadir_frames(_samples(int(attitude.BASILISK_MAX_SPAN_SECONDS) + 600, 600))
 
 
 @unittest.skipUnless(HAS_BASILISK, "bsk (Basilisk) is not installed")
 class BasiliskAttitudeTest(unittest.TestCase):
     def test_nadir_pointing_settles_below_one_degree(self) -> None:
+        samples = _samples()
         started = time.monotonic()
-        frames = attitude.nadir_attitude_frames(_samples(), config=OrbitsConfig(enable_basilisk=True))
+        frames = attitude.nadir_attitude_frames(samples, config=OrbitsConfig(enable_basilisk=True))
         self.assertLess(time.monotonic() - started, 10.0)
         self.assertEqual({f.model for f in frames}, {attitude.BASILISK_MODEL})
         self.assertGreater(frames[0].pointing_error_deg or 0.0, 1.0)  # starts off-nadir, so control did the work
@@ -101,9 +115,11 @@ class BasiliskAttitudeTest(unittest.TestCase):
         for frame in frames:
             self.assertAlmostEqual(_norm(frame.quaternion_bn), 1.0, delta=1e-9)
             self.assertEqual(frame.note, attitude.DEMO_NOTE)
+        positions = dict((t, state.position_km) for t, state in samples)
         for frame in settled:
             self.assertIsNotNone(frame.pointing_error_deg)
             self.assertLess(frame.pointing_error_deg or 0.0, 1.0)
+            self.assertLess(attitude._pointing_error_deg(frame.quaternion_bn, positions[frame.t_seconds]), 1.0)
 
 
 if __name__ == "__main__":

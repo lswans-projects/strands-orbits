@@ -21,6 +21,8 @@ KINEMATIC_MODEL = "kinematic (not Basilisk)"
 BASILISK_MODEL = "Basilisk (hillPoint + mrpFeedback demo)"
 MAX_SAMPLES = 5000
 MAX_SPAN_SECONDS = 6 * 3600.0
+# Basilisk flies its own point-mass orbit; past ~2 h it drifts toward 1 deg from the sample nadir.
+BASILISK_MAX_SPAN_SECONDS = 2 * 3600.0
 BASILISK_STEP_SECONDS = 0.5
 # Hub start attitude and rate, taken from Basilisk's scenarioAttitudeGuidance example.
 _INITIAL_SIGMA_BN = (0.1, 0.2, -0.3)
@@ -64,7 +66,7 @@ def _canonical(q: Sequence[float]) -> Quaternion:
     return (sign * q[0] / norm, sign * q[1] / norm, sign * q[2] / norm, sign * q[3] / norm)
 
 
-def nadir_dcm(state: StateVector) -> tuple[Vec3, Vec3, Vec3]:
+def _nadir_dcm(state: StateVector) -> tuple[Vec3, Vec3, Vec3]:
     """Rows of [BN]: body axes in inertial components (+X nadir, +Y anti-velocity side, +Z orbit normal)."""
 
     r_hat = _unit(state.position_km)
@@ -77,7 +79,7 @@ def nadir_dcm(state: StateVector) -> tuple[Vec3, Vec3, Vec3]:
     )
 
 
-def dcm_to_quaternion(c: tuple[Vec3, Vec3, Vec3]) -> Quaternion:
+def _dcm_to_quaternion(c: tuple[Vec3, Vec3, Vec3]) -> Quaternion:
     """Shepperd's method; returns a unit, scalar-first quaternion with q0 >= 0."""
 
     trace = c[0][0] + c[1][1] + c[2][2]
@@ -106,20 +108,22 @@ def dcm_to_quaternion(c: tuple[Vec3, Vec3, Vec3]) -> Quaternion:
     return _canonical(q)
 
 
-def mrp_to_quaternion(sigma: Sequence[float]) -> Quaternion:
+def _mrp_to_quaternion(sigma: Sequence[float]) -> Quaternion:
+    """MRP set to a unit, scalar-first quaternion with q0 >= 0."""
+
     s2 = sum(c * c for c in sigma)
     return _canonical(((1.0 - s2) / (1.0 + s2), *(2.0 * c / (1.0 + s2) for c in sigma)))
 
 
-def boresight(q: Quaternion) -> Vec3:
+def _boresight(q: Quaternion) -> Vec3:
     """Body +X axis in inertial components (first row of [BN])."""
 
     q0, q1, q2, q3 = q
     return (q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3, 2.0 * (q1 * q2 + q0 * q3), 2.0 * (q1 * q3 - q0 * q2))
 
 
-def pointing_error_deg(q: Quaternion, position_km: Sequence[float]) -> float:
-    axis, nadir = _unit(boresight(q)), _unit([-c for c in position_km])
+def _pointing_error_deg(q: Quaternion, position_km: Sequence[float]) -> float:
+    axis, nadir = _unit(_boresight(q)), _unit([-c for c in position_km])
     cosine = sum(a * b for a, b in zip(axis, nadir, strict=True))
     return math.degrees(math.atan2(math.sqrt(sum(c * c for c in _cross(axis, nadir))), cosine))
 
@@ -134,8 +138,8 @@ def _validate(samples: Sequence[tuple[float, StateVector]]) -> None:
         raise ValueError("sample times must strictly increase")
     if times[-1] > MAX_SPAN_SECONDS:
         raise ValueError(f"samples may span at most {MAX_SPAN_SECONDS:.0f} s")
-    if len({state.frame for _, state in samples}) != 1:
-        raise ValueError("all samples must share one inertial frame")
+    if {state.frame.upper() for _, state in samples} not in ({"TEME"}, {"GCRS"}):
+        raise ValueError("all samples must share one inertial frame (TEME or GCRS)")
 
 
 def kinematic_nadir_frames(samples: Sequence[tuple[float, StateVector]]) -> list[AttitudeFrame]:
@@ -143,7 +147,7 @@ def kinematic_nadir_frames(samples: Sequence[tuple[float, StateVector]]) -> list
 
     _validate(samples)
     return [
-        AttitudeFrame(t, dcm_to_quaternion(nadir_dcm(state)), state.frame, KINEMATIC_MODEL, None)
+        AttitudeFrame(t, _dcm_to_quaternion(_nadir_dcm(state)), state.frame, KINEMATIC_MODEL, None)
         for t, state in samples
     ]
 
@@ -151,11 +155,14 @@ def kinematic_nadir_frames(samples: Sequence[tuple[float, StateVector]]) -> list
 def basilisk_nadir_frames(samples: Sequence[tuple[float, StateVector]]) -> list[AttitudeFrame]:
     """Run the Basilisk hub seeded from ``samples[0]`` and report its attitude at each sample time.
 
-    Only the first state is used; Basilisk integrates its own point-mass orbit, and pointing error
-    is measured against that orbit. Raises BackendUnavailable when ``bsk`` is not installed.
+    Basilisk integrates its own point-mass orbit from the first state; pointing error is measured
+    against each sample's nadir. Frames report the last 0.5 s step at or before each sample time.
+    Raises BackendUnavailable when ``bsk`` is not installed.
     """
 
     _validate(samples)
+    if samples[-1][0] > BASILISK_MAX_SPAN_SECONDS:
+        raise ValueError(f"Basilisk attitude runs may span at most {BASILISK_MAX_SPAN_SECONDS:.0f} s")
     try:
         from Basilisk.architecture import messaging
         from Basilisk.fswAlgorithms import attTrackingError, hillPoint, mrpFeedback
@@ -202,12 +209,12 @@ def basilisk_nadir_frames(samples: Sequence[tuple[float, StateVector]]) -> list[
             sim.AddModelToTask("dyn", model)
         sim.InitializeSimulation()
         frames = []
-        for t, _ in samples:
+        for t, sample in samples:
             sim.ConfigureStopTime(macros.sec2nano(t))
             sim.ExecuteSimulation()
             state = hub.scStateOutMsg.read()
-            q = mrp_to_quaternion([float(c) for c in state.sigma_BN])
-            error_deg = pointing_error_deg(q, [float(c) for c in state.r_BN_N])
+            q = _mrp_to_quaternion([float(c) for c in state.sigma_BN])
+            error_deg = _pointing_error_deg(q, sample.position_km)
             frames.append(AttitudeFrame(t, q, initial.frame, BASILISK_MODEL, error_deg))
     except Exception as exc:
         raise PropagationError(f"Basilisk attitude run failed: {exc}") from exc
