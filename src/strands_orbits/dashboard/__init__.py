@@ -2,8 +2,9 @@
 
 from .routes import DashboardView, RouteError, TaskRow, TwinRow, route_table
 from .security import CSRF_HEADER
-from .server import STATIC_ROUTES, DashboardServer, Handler, static_routes
+from .server import DashboardServer
 from .settings import ALLOWED_HOSTS, MAX_BODY_BYTES, DashboardSettings
+from .static_files import STATIC_ROUTES, Handler, static_routes
 
 __all__ = [
     "ALLOWED_HOSTS",

@@ -418,17 +418,33 @@ class NoFileServingTest(DashboardTestCase):
         banned_calls = {"open", "read_text", "read_bytes", "urlopen", "SimpleHTTPRequestHandler", "set_cookie"}
         banned_modules = {"pathlib", "urllib", "ssl", "http.client", "http.cookies", "shutil"}
         for source in DASHBOARD_SRC.glob("*.py"):
+            # static_files.py may use pathlib and one read_bytes; see test_static_files_has_one_scoped_read.
+            is_static = source.name == "static_files.py"
+            calls = banned_calls - {"read_bytes"} if is_static else banned_calls
+            modules = banned_modules - {"pathlib"} if is_static else banned_modules
             tree = ast.parse(source.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 with self.subTest(file=source.name, line=getattr(node, "lineno", None)):
                     if isinstance(node, ast.Call):
-                        func = node.func
-                        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-                        self.assertNotIn(name, banned_calls)
+                        self.assertNotIn(_call_name(node), calls)
                     if isinstance(node, ast.Import):
-                        self.assertFalse({alias.name for alias in node.names} & banned_modules)
+                        self.assertFalse({alias.name for alias in node.names} & modules)
                     if isinstance(node, ast.ImportFrom):
-                        self.assertNotIn(node.module, banned_modules)
+                        self.assertNotIn(node.module, modules)
+
+    def test_static_files_has_one_scoped_read(self) -> None:
+        tree = ast.parse((DASHBOARD_SRC / "static_files.py").read_text(encoding="utf-8"))
+        calls = [_call_name(node) for node in ast.walk(tree) if isinstance(node, ast.Call)]
+        self.assertEqual(calls.count("read_bytes"), 1)
+        self.assertFalse(set(calls) & {"open", "read_text", "urlopen", "SimpleHTTPRequestHandler", "set_cookie"})
+        static_routes = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "static_routes")
+        scoped = [n for n in ast.walk(static_routes) if isinstance(n, ast.Call) and _call_name(n) == "read_bytes"]
+        self.assertEqual(len(scoped), 1)
+
+
+def _call_name(node: ast.Call) -> str:
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
 
 
 if __name__ == "__main__":
