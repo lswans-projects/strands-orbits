@@ -1,4 +1,4 @@
-### Security
+### Added
 
 - Add the dashboard server core: a stdlib `ThreadingHTTPServer` with a JSON route table and no UI.
 - Bind only `127.0.0.1` or `::1` on ports 1024-65535, including when set from `ORBITS_DASHBOARD_HOST` and `ORBITS_DASHBOARD_PORT`.

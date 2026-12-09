@@ -18,10 +18,9 @@ def new_csrf_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def csrf_matches(expected: str, supplied: str | None) -> bool:
-    if supplied is None:
-        return False
-    return hmac.compare_digest(expected.encode("utf-8"), supplied.encode("utf-8", "surrogateescape"))
+def csrf_matches(expected: str, supplied: list[str]) -> bool:
+    """Exactly one token header, compared in constant time."""
+    return len(supplied) == 1 and hmac.compare_digest(expected.encode("utf-8"), supplied[0].encode("utf-8"))
 
 
 def host_header(host: str, port: int) -> str:

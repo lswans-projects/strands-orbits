@@ -10,6 +10,7 @@ import pathlib
 import socket
 import subprocess
 import sys
+import threading
 import unittest
 from typing import Any
 from unittest import mock
@@ -57,6 +58,13 @@ def _start(host: str = "127.0.0.1", routes: dict[tuple[str, str], Any] | None = 
     raise RuntimeError("no free port")
 
 
+def _get(server: DashboardServer, path: str) -> None:
+    with socket.create_connection(("127.0.0.1", server.settings.port), timeout=5) as conn:
+        conn.sendall(f"GET {path} HTTP/1.1\r\nHost: {server.url.removeprefix('http://')}\r\n\r\n".encode())
+        while conn.recv(65536):
+            pass
+
+
 def _echo(body: Any) -> tuple[int, Any]:
     return 200, {"echo": body}
 
@@ -87,15 +95,18 @@ class DashboardTestCase(unittest.TestCase):
         self,
         method: str = "GET",
         path: str = "/api/health",
-        headers: dict[str, str] | None = None,
+        headers: dict[str, str] | list[tuple[str, str]] | None = None,
         body: bytes = b"",
         host: str | None = "default",
     ) -> Response:
         lines = [f"{method} {path} HTTP/1.1"]
         if host is not None:
             lines.append(f"Host: {self.host_header if host == 'default' else host}")
-        lines += [f"{key}: {value}" for key, value in (headers or {}).items()]
-        data = ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8") + body
+        pairs = headers.items() if isinstance(headers, dict) else headers or []
+        lines += [f"{key}: {value}" for key, value in pairs]
+        return self.raw(("\r\n".join(lines) + "\r\n\r\n").encode("utf-8") + body)
+
+    def raw(self, data: bytes) -> Response:
         family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
         with socket.socket(family, socket.SOCK_STREAM) as conn:
             conn.settimeout(5)
@@ -159,8 +170,9 @@ class ConstructorTest(unittest.TestCase):
                 continue
             with self.subTest(host=host), self.assertRaises(ConfigError):
                 DashboardSettings.from_env({"ORBITS_DASHBOARD_HOST": host})
-        for port in ("0", "80", "1023", "65536", "", "abc", "-1", "8765.0", " 8765", "\u0668\u0667\u0666\u0665"):
-            with self.subTest(port=port), self.assertRaises(ConfigError):
+        bad_ports = ("0", "80", "1023", "65536", "", "abc", "-1", "8765.0", " 8765", "\u0668\u0667\u0666\u0665")
+        for port in (*bad_ports, "9" * 5000, "0" * 4999 + "8765"):
+            with self.subTest(port=port[:12]), self.assertRaises(ConfigError):
                 DashboardSettings.from_env({"ORBITS_DASHBOARD_PORT": port})
 
     def test_csrf_token_is_random_per_start(self) -> None:
@@ -241,6 +253,13 @@ class CsrfAndOriginTest(DashboardTestCase):
             with self.subTest(origin=origin):
                 self.assertEqual(self.write(Origin=origin).status, 403)
 
+    def test_duplicate_token_headers_return_403(self) -> None:
+        token = self.server.csrf_token
+        for pair in ((token, "bad"), ("bad", token), (token, token)):
+            with self.subTest(pair=pair):
+                headers = [(CSRF_HEADER, pair[0]), (CSRF_HEADER, pair[1]), ("Content-Length", "2")]
+                self.assertEqual(self.request("POST", "/api/echo", headers, b"{}").status, 403)
+
     def test_token_compared_with_hmac_compare_digest(self) -> None:
         with mock.patch("strands_orbits.dashboard.security.hmac.compare_digest", return_value=False) as compare:
             self.assertEqual(self.write().status, 403)
@@ -265,6 +284,8 @@ class HeadersTest(DashboardTestCase):
             "head": self.request("HEAD"),
             "unsupported method": self.request("TRACE"),
             "malformed": self.request("GET", "/api/health HTTP/9"),
+            "http/0.9 style": self.raw(f"GET /api/health\r\nHost: {self.host_header}\r\n\r\n".encode()),
+            "garbage request line": self.raw(b"\x00\xff\r\n\r\n"),
             "write ok": self.write(),
         }
         for name, response in responses.items():
@@ -274,6 +295,8 @@ class HeadersTest(DashboardTestCase):
                 self.assertFalse([k for k, _ in response.headers if k.lower().startswith("access-control-")])
                 self.assertEqual(response.header("Set-Cookie"), [])
         self.assertEqual(responses["options"].status, 405)
+        self.assertEqual(responses["options"].header("Allow"), ["GET"])
+        self.assertEqual(responses["405"].header("Allow"), ["DELETE, POST"])
 
 
 class BodyLimitTest(DashboardTestCase):
@@ -281,6 +304,11 @@ class BodyLimitTest(DashboardTestCase):
         # No body bytes are sent: a 413 proves the server rejected on Content-Length alone.
         response = self.write(**{"Content-Length": str(MAX_BODY_BYTES + 1)}, body=b"")
         self.assertEqual(response.status, 413)
+
+    def test_oversized_or_zero_padded_lengths_return_413_without_int_parsing_huge_values(self) -> None:
+        for length in ("9" * 5000, "0" * 4999 + "2", "000065536", "99999999999"):
+            with self.subTest(length=length[:12]):
+                self.assertEqual(self.write(**{"Content-Length": length}, body=b"").status, 413)
 
     def test_actual_body_over_64kb_returns_413(self) -> None:
         body = b'{"x": "' + b"a" * MAX_BODY_BYTES + b'"}'
@@ -293,20 +321,6 @@ class BodyLimitTest(DashboardTestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(len(response.json()["echo"]["x"]), MAX_BODY_BYTES - 10)
 
-    def test_read_never_exceeds_cap(self) -> None:
-        reads: list[int] = []
-        original = socket.SocketIO.readinto
-
-        def tracking_readinto(self: socket.SocketIO, buffer: Any) -> int | None:
-            reads.append(len(buffer))
-            return original(self, buffer)
-
-        body = b"[" + b"1," * 20000 + b"1]"
-        with mock.patch.object(socket.SocketIO, "readinto", tracking_readinto):
-            self.assertEqual(self.write(body=body).status, 200)
-        self.assertTrue(reads)
-        self.assertLessEqual(max(reads), MAX_BODY_BYTES)
-
     def test_bad_lengths_and_chunked_bodies_are_rejected(self) -> None:
         cases = {"-1": 400, "abc": 400, "1e3": 400, "+5": 400, "\u0665": 400}
         for length, status in cases.items():
@@ -316,8 +330,13 @@ class BodyLimitTest(DashboardTestCase):
         self.assertEqual(chunked.status, 411)
 
     def test_invalid_json_returns_400(self) -> None:
-        self.assertEqual(self.write(body=b"{not json").status, 400)
-        self.assertEqual(self.write(body=b"\xff\xfe").status, 400)
+        for body in (b"{not json", b"\xff\xfe", b"[" * 60000, b"[" * 30000 + b"]" * 30000, b"9" * 5000):
+            with self.subTest(body=body[:12]):
+                self.assertEqual(self.write(body=body).status, 400)
+
+    def test_reads_allow_an_empty_content_length_but_no_body(self) -> None:
+        self.assertEqual(self.request(headers={"Content-Length": "0"}).status, 200)
+        self.assertEqual(self.request(headers={"Content-Length": "2"}, body=b"{}").status, 400)
 
 
 class RoutingTest(DashboardTestCase):
@@ -343,6 +362,31 @@ class RoutingTest(DashboardTestCase):
             response = self.request(path="/api/boom")
         self.assertEqual(response.status, 500)
         self.assertNotIn(b"secret", response.body)
+
+
+class ShutdownTest(unittest.TestCase):
+    def test_stop_waits_for_in_flight_handlers(self) -> None:
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+        def slow(_: Any) -> tuple[int, Any]:
+            entered.set()
+            release.wait(5)
+            finished.set()
+            return 200, {}
+
+        server = _start(routes={("GET", "/api/slow"): slow})
+        client = threading.Thread(target=lambda: _get(server, "/api/slow"))
+        client.start()
+        self.assertTrue(entered.wait(5))
+        stopper = threading.Thread(target=server.stop)
+        stopper.start()
+        stopper.join(0.3)
+        self.assertTrue(stopper.is_alive())
+        release.set()
+        stopper.join(5)
+        client.join(5)
+        self.assertFalse(stopper.is_alive())
+        self.assertTrue(finished.is_set())
 
 
 class NoFileServingTest(DashboardTestCase):

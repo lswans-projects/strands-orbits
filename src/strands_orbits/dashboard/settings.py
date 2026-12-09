@@ -48,7 +48,7 @@ class DashboardSettings:
         raw_port = source.get("ORBITS_DASHBOARD_PORT")
         if raw_port is None:
             port = DEFAULT_PORT
-        elif raw_port.isascii() and raw_port.isdigit():
+        elif raw_port.isascii() and raw_port.isdigit() and len(raw_port) <= len(str(MAX_PORT)):
             port = int(raw_port)
         else:
             raise ConfigError(f"ORBITS_DASHBOARD_PORT must be an integer, got {raw_port!r}")

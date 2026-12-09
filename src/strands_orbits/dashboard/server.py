@@ -30,7 +30,8 @@ Handler = Callable[[Any], tuple[int, Any]]
 
 
 class _Listener(ThreadingHTTPServer):
-    daemon_threads = True
+    # Non-daemon handler threads let server_close() wait for in-flight requests.
+    daemon_threads = False
     routes: dict[tuple[str, str], Handler]
     csrf_token: str
     expected_host: str
@@ -41,9 +42,12 @@ class _IPv6Listener(_Listener):
 
 
 class _RequestHandler(BaseHTTPRequestHandler):
-    server_version = "strands-orbits-dashboard"
-    sys_version = ""
+    # Without this, HTTP/0.9-style and garbage request lines get responses with no headers at all.
+    default_request_version = "HTTP/1.0"
     timeout = 10
+
+    def version_string(self) -> str:
+        return "strands-orbits-dashboard"
 
     def end_headers(self) -> None:
         for name, value in SECURITY_HEADERS:
@@ -53,19 +57,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         logger.debug("dashboard %s %r", self.address_string(), format % args)
 
-    def _send_json(self, status: int, payload: Any) -> None:
+    def _send_json(self, status: int, payload: Any, headers: Mapping[str, str] | None = None) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _error(self, status: HTTPStatus) -> None:
+    def _error(self, status: HTTPStatus, headers: Mapping[str, str] | None = None) -> None:
         self.close_connection = True
-        self._send_json(status, {"error": status.phrase})
+        self._send_json(status, {"error": status.phrase}, headers)
 
     def _read_body(self) -> bytes | HTTPStatus:
         if self.headers.get_all("Transfer-Encoding"):
@@ -76,10 +82,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         raw = lengths[0].strip()
         if len(lengths) != 1 or not (raw.isascii() and raw.isdigit()):
             return HTTPStatus.BAD_REQUEST
-        length = int(raw)
-        if length > MAX_BODY_BYTES:
+        if len(raw) > len(str(MAX_BODY_BYTES)) or int(raw) > MAX_BODY_BYTES:
             return HTTPStatus.REQUEST_ENTITY_TOO_LARGE
-        body = self.rfile.read(min(length, MAX_BODY_BYTES))
+        length = int(raw)
+        body = self.rfile.read(length)
         return body if len(body) == length else HTTPStatus.BAD_REQUEST
 
     def _dispatch(self) -> None:
@@ -92,11 +98,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
             if not origin_allowed(self.headers.get_all("Origin") or [], server.expected_host):
                 self._error(HTTPStatus.FORBIDDEN)
                 return
-            if not csrf_matches(server.csrf_token, self.headers.get(CSRF_HEADER)):
+            if not csrf_matches(server.csrf_token, self.headers.get_all(CSRF_HEADER) or []):
                 self._error(HTTPStatus.FORBIDDEN)
                 return
             body = self._read_body()
-        elif self.headers.get_all("Content-Length") or self.headers.get_all("Transfer-Encoding"):
+        elif self.headers.get_all("Transfer-Encoding") or any(
+            value.strip() != "0" for value in self.headers.get_all("Content-Length") or []
+        ):
             body = HTTPStatus.BAD_REQUEST
         if isinstance(body, HTTPStatus):
             self._error(body)
@@ -105,20 +113,24 @@ class _RequestHandler(BaseHTTPRequestHandler):
         route_method = "GET" if self.command == "HEAD" else self.command
         handler = server.routes.get((route_method, path))
         if handler is None:
-            known = any(route_path == path for _, route_path in server.routes)
-            self._error(HTTPStatus.METHOD_NOT_ALLOWED if known else HTTPStatus.NOT_FOUND)
+            allowed = sorted(method for method, route_path in server.routes if route_path == path)
+            if allowed:
+                self._error(HTTPStatus.METHOD_NOT_ALLOWED, {"Allow": ", ".join(allowed)})
+            else:
+                self._error(HTTPStatus.NOT_FOUND)
             return
         try:
             payload = json.loads(body) if body else None
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
             self._error(HTTPStatus.BAD_REQUEST)
             return
         try:
             status, result = handler(payload)
-            self._send_json(status, result)
         except Exception:
             logger.exception("dashboard route %s %s failed", self.command, path)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        self._send_json(status, result)
 
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _dispatch
 
