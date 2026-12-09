@@ -110,6 +110,7 @@ OPEN: test that `bsk` installs and runs on the target OS and Python.
 - D32. Stop means a failure was detected and commands halt. Only a named human clears it. The agent cannot. Log it.
 - D33. Commands carry IDs (no repeat on retry), expiry (stale after the contact window), and a conflict rule (a second conflicting maneuver is held for a human).
 - D34. The distribution service owns the command queue. The agent still enforces IDs, expiry and conflict rules.
+- D51. `Task` is not a `Satellite` subclass. `Satellite` is one digital twin; `Task` is one repeatable command description. Closed by OD-050.
 
 ### 4.6 Orbit accuracy and algorithms
 
