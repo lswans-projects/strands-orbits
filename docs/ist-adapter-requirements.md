@@ -2,7 +2,7 @@
 
 Status: draft v1. Not built. Written 2026-12-09.
 Scope: version 1 stays simulation only. The adapter turns rows from Intelligent Satellite Tasking (IST) into `Task` objects. It sends nothing to a real satellite.
-Depends on: `docs/task-requirements.md` (draft v2). Names such as `Task`, `Satellite`, `satellite_task()`, `CommandGate`, `TaskResult` come from that file.
+Depends on: `docs/task-requirements.md` (tracked requirements). Names such as `Task`, `Satellite`, `satellite_task()`, `CommandGate`, `TaskResult` come from that file.
 
 ## 1. Purpose
 
