@@ -114,6 +114,19 @@ from .schema import (
 )
 from .simulation import Constellation, Satellite, Simulation
 from .store import StoredFeed, ValidatedFeedStore
+from .tasking import (
+    TASK_RESULT_STATUSES,
+    ChargeSat,
+    SatelliteStatus,
+    SatelliteStatusStore,
+    SimulatedTaskingAPI,
+    StaleStatusError,
+    StatusWriteError,
+    Task,
+    TaskingAPI,
+    TaskResult,
+    UnmappedGateResult,
+)
 from .tle import TLE
 
 __version__ = "0.1.0"
@@ -124,6 +137,7 @@ REAL_COMMAND_PATHS: Final[tuple[str, ...]] = ()
 __all__ = [
     "REAL_COMMAND_PATHS",
     "SIMULATION_ONLY",
+    "TASK_RESULT_STATUSES",
     "Action",
     "AccessDenied",
     "AggregateResult",
@@ -137,6 +151,7 @@ __all__ = [
     "BasiliskBackend",
     "BlockedColumnError",
     "CallablePolicy",
+    "ChargeSat",
     "ClaimRevoked",
     "ColumnSpec",
     "Command",
@@ -205,17 +220,22 @@ __all__ = [
     "SafetyDecision",
     "Satellite",
     "SatelliteManifest",
+    "SatelliteStatus",
+    "SatelliteStatusStore",
     "SchemaPlan",
     "ScrubLogFilter",
     "SecureDataTool",
     "SimulatedCommandService",
+    "SimulatedTaskingAPI",
     "Simulation",
     "SkyfieldBackend",
     "SourceRegistry",
     "SourceSpec",
     "StateVector",
+    "StaleStatusError",
     "StaticKeepOutProvider",
     "StaticPowerModel",
+    "StatusWriteError",
     "StepTooLargeError",
     "StopClearDenied",
     "StoredFeed",
@@ -224,6 +244,9 @@ __all__ = [
     "TLEAgeExceeded",
     "TLEError",
     "TableSpec",
+    "Task",
+    "TaskResult",
+    "TaskingAPI",
     "TokenExpired",
     "TokenInvalid",
     "TokenSigner",
@@ -232,6 +255,7 @@ __all__ = [
     "TransportResponse",
     "TransmissionDecision",
     "USPersonClaimRequired",
+    "UnmappedGateResult",
     "ValidatedFeedStore",
     "__version__",
     "DEFAULT_BANNED",
