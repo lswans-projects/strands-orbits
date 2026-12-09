@@ -1,4 +1,4 @@
-"""Run all 37 attack evals through Strands Evals and exit nonzero on failure."""
+"""Run all 44 attack evals through Strands Evals and exit nonzero on failure."""
 
 from evals.strands_adapter import run_all
 
