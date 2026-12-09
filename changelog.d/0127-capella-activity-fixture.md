@@ -1,0 +1,1 @@
+- Add a fake Capella Activity-row fixture and tests for its shape, timezones, and collection/downlink linkage.
