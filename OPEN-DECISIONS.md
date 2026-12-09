@@ -73,6 +73,11 @@ Not decisions, but each needs a named owner before release.
 | OD-043 | CloudTrail on, about seven years kept. | open |
 | OD-044 | Wording check: demo or reference pattern only. Not FedRAMP-authorized, ITAR-certified, or flight-ready. | open |
 
+## Task requirements
+
+OD-050 to OD-055 are the open items in `docs/task-requirements.md` under "Open decisions". They are tracked
+there. Do not reuse these IDs here.
+
 ## Closed
 
 None yet.
