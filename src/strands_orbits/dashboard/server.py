@@ -1,4 +1,4 @@
-"""Loopback-only JSON dashboard server on stdlib ``http.server``. No file serving, no UI."""
+"""Loopback-only dashboard server on stdlib ``http.server``: JSON routes plus a fixed static allowlist."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import logging
 import socket
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, cast
 
 from .security import (
@@ -27,6 +29,38 @@ logger = logging.getLogger(__name__)
 
 Handler = Callable[[Any], tuple[int, Any]]
 """Route handler: takes the decoded JSON body (``None`` if empty), returns ``(status, json_value)``."""
+
+STATIC_ROUTES: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/static/style.css": ("style.css", "text/css; charset=utf-8"),
+}
+
+
+@dataclass(frozen=True)
+class StaticFile:
+    body: bytes
+    content_type: str
+
+
+def static_routes(directory: Path) -> dict[tuple[str, str], Handler]:
+    """GET handlers for exactly the ``STATIC_ROUTES`` paths, reading fixed file names under ``directory``."""
+
+    def handler(name: str, content_type: str) -> Handler:
+        def serve(_: Any) -> tuple[int, Any]:
+            root = directory.resolve()
+            target = (root / name).resolve()
+            if not target.is_relative_to(root):
+                return HTTPStatus.FORBIDDEN, {"error": HTTPStatus.FORBIDDEN.phrase}
+            try:
+                return HTTPStatus.OK, StaticFile(target.read_bytes(), content_type)
+            except OSError:
+                return HTTPStatus.NOT_FOUND, {"error": HTTPStatus.NOT_FOUND.phrase}
+
+        return serve
+
+    return {("GET", path): handler(name, content_type) for path, (name, content_type) in STATIC_ROUTES.items()}
 
 
 class _Listener(ThreadingHTTPServer):
@@ -58,9 +92,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         logger.debug("dashboard %s %r", self.address_string(), format % args)
 
     def _send_json(self, status: int, payload: Any, headers: Mapping[str, str] | None = None) -> None:
-        body = json.dumps(payload).encode("utf-8")
+        self._send(status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", headers)
+
+    def _send(self, status: int, body: bytes, content_type: str, headers: Mapping[str, str] | None = None) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for name, value in (headers or {}).items():
@@ -130,7 +166,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             logger.exception("dashboard route %s %s failed", self.command, path)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        self._send_json(status, result)
+        if isinstance(result, StaticFile):
+            self._send(status, result.body, result.content_type)
+        else:
+            self._send_json(status, result)
 
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _dispatch
 
