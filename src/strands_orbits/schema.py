@@ -198,6 +198,7 @@ class SchemaPlan:
     tables: tuple[TableSpec, ...]
     agent_role: str
     dba_role: str
+    agent_login_role: str | None = None
 
     @property
     def sql(self) -> str:
@@ -227,6 +228,7 @@ class AuroraSchemaSkill:
         dba_role: str = "orbits_dba",
         linter: NameLinter | None = None,
         masking: str | None = None,
+        agent_login_role: str | None = None,
     ) -> None:
         if not tables:
             raise NameLintError("schema must contain at least one table")
@@ -235,6 +237,11 @@ class AuroraSchemaSkill:
         self.dba_role = self.linter.validate_table(dba_role)
         if self.agent_role == self.dba_role:
             raise NameLintError("agent and DBA roles must differ")
+        self.agent_login_role = (
+            None if agent_login_role is None else self.linter.validate_identifier(agent_login_role, kind="role")
+        )
+        if self.agent_login_role in {self.agent_role, self.dba_role, "rds_iam"}:
+            raise NameLintError("agent login role must differ from the agent, DBA, and rds_iam roles")
         requested_masking = masking or os.environ.get("ORBITS_AURORA_MASKING", "views")
         if requested_masking != "views":
             raise NameLintError("only view-based masking is implemented; native masking is not assumed")
@@ -286,6 +293,43 @@ $$""",
             f"CREATE SCHEMA IF NOT EXISTS agent_work AUTHORIZATION {self._ident(self.agent_role)}",
             "REVOKE ALL ON SCHEMA orbits FROM PUBLIC",
             f"GRANT USAGE ON SCHEMA orbits TO {self._ident(self.dba_role)}, {self._ident(self.agent_role)}",
+            *self._login_role_statements(),
+        ]
+
+    def _login_role_statements(self) -> list[str]:
+        """IAM-auth login user that holds only the agent role. No password is ever set here."""
+        login = self.agent_login_role
+        if login is None:
+            return []
+        return [
+            f"""DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{login}') THEN
+        CREATE ROLE {self._ident(login)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT;
+    ELSIF EXISTS (
+        SELECT 1 FROM pg_roles WHERE rolname = '{login}' AND (
+            rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
+            OR NOT rolcanlogin OR NOT rolinherit
+        )
+    ) OR EXISTS (
+        SELECT 1 FROM pg_auth_members m
+        JOIN pg_roles r ON r.oid = m.roleid
+        JOIN pg_roles u ON u.oid = m.member
+        WHERE u.rolname = '{login}'
+            AND (m.admin_option OR r.rolname NOT IN ('{self.agent_role}', 'rds_iam'))
+    ) THEN
+        RAISE EXCEPTION 'existing role {login} has rights beyond the agent role';
+    END IF;
+END
+$$""",
+            f"GRANT {self._ident(self.agent_role)} TO {self._ident(login)}",
+            f"""DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_iam') THEN
+        GRANT rds_iam TO {self._ident(login)};
+    END IF;
+END
+$$""",
         ]
 
     def _table_statements(self, table: TableSpec) -> list[str]:
@@ -338,6 +382,7 @@ $$""",
             tables=self.tables,
             agent_role=self.agent_role,
             dba_role=self.dba_role,
+            agent_login_role=self.agent_login_role,
         )
 
     def agent_visible_columns(self, table_name: str) -> tuple[str, ...]:

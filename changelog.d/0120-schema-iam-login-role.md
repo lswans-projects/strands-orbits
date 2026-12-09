@@ -1,0 +1,5 @@
+# Aurora IAM login role
+
+- Add an optional `agent_login_role` to the Aurora schema skill: a `LOGIN` role that holds only the agent role.
+- Grant `rds_iam` to it only when that role exists, so the same SQL runs on local PostgreSQL.
+- Refuse to reuse an existing login role that has admin attributes or memberships beyond the agent role.
