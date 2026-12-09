@@ -28,7 +28,7 @@ class TaskRequirementsDocTest(unittest.TestCase):
 
     def test_no_second_send_path(self) -> None:
         text = TASK_REQUIREMENTS.read_text(encoding="utf-8")
-        self.assertEqual(text.count("TaskingAPI.submit"), 1)
+        self.assertEqual(len(re.findall(r"taskingapi\.submit", text, re.IGNORECASE)), 1)
         self.assertIn("must not add a second send step such as `TaskingAPI.submit`", text)
         self.assertIn("adapter over `SimulatedCommandService`", text)
 

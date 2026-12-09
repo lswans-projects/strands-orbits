@@ -20,8 +20,9 @@ The gate is sync. `satellite_task` will be async.
 4. `SimulatedTaskingAPI` is an adapter over `SimulatedCommandService`: it turns the gate's `CommandResult`
    into a `TaskResult`. It does not send anything itself.
 
-A per-satellite lock is not enough on its own. Gate state is shared across satellites (the `orbit` conflict
-key, the pending queue, the drop RNG), so calls into one gate must also be serialized.
+A per-satellite lock is not enough on its own. Gate and command-service state is shared across satellites (the
+gate's `orbit` conflict key, the service's pending queue and drop RNG), so calls into one gate must also be
+serialized.
 
 ## Task results
 
