@@ -103,11 +103,6 @@ def simulation_tool(sim: Simulation) -> Any:
         step_seconds: float = 60.0,
         elevation_mask_deg: float = 10.0,
     ) -> dict[str, object]:
-        """Run one gate action.
-
-        Args:
-            token: The caller's signed identity token. Required for submit when the gate enforces identity.
-        """
         if action == "describe":
             try:
                 current: str | None = sim.time.isoformat()
@@ -170,11 +165,6 @@ def satellite_tool(satellite: Satellite) -> Any:
         step_seconds: float = 60.0,
         elevation_mask_deg: float = 10.0,
     ) -> dict[str, object]:
-        """Run one gate action.
-
-        Args:
-            token: The caller's signed identity token. Required for submit when the gate enforces identity.
-        """
         if action == "describe":
             return {
                 "satellite": satellite.name,
