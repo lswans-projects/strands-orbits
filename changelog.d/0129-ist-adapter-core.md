@@ -1,0 +1,1 @@
+- Add the IST row adapter core (`IstRowAdapter`, `PlanMetadata`, `AdaptReport`): validates untrusted IST schedule rows, fails closed on an untagged plan (D57), stale TLE, naive or expired times, and unmapped spacecraft, skips CHARGING rows, and builds tasks only through an injected factory.
