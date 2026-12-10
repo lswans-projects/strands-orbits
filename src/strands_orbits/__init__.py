@@ -114,6 +114,14 @@ from .schema import (
 )
 from .simulation import Constellation, Satellite, Simulation
 from .store import StoredFeed, ValidatedFeedStore
+from .tasking import (
+    ChargeSat,
+    SatelliteStatus,
+    SatelliteStatusStore,
+    StaleStatusError,
+    StatusWriteError,
+    Task,
+)
 from .tle import TLE
 
 __version__ = "0.1.0"
@@ -137,6 +145,7 @@ __all__ = [
     "BasiliskBackend",
     "BlockedColumnError",
     "CallablePolicy",
+    "ChargeSat",
     "ClaimRevoked",
     "ColumnSpec",
     "Command",
@@ -205,6 +214,8 @@ __all__ = [
     "SafetyDecision",
     "Satellite",
     "SatelliteManifest",
+    "SatelliteStatus",
+    "SatelliteStatusStore",
     "SchemaPlan",
     "ScrubLogFilter",
     "SecureDataTool",
@@ -214,8 +225,10 @@ __all__ = [
     "SourceRegistry",
     "SourceSpec",
     "StateVector",
+    "StaleStatusError",
     "StaticKeepOutProvider",
     "StaticPowerModel",
+    "StatusWriteError",
     "StepTooLargeError",
     "StopClearDenied",
     "StoredFeed",
@@ -224,6 +237,7 @@ __all__ = [
     "TLEAgeExceeded",
     "TLEError",
     "TableSpec",
+    "Task",
     "TokenExpired",
     "TokenInvalid",
     "TokenSigner",
