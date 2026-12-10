@@ -165,13 +165,13 @@ R31. Tool name rules follow `tools.py`: `orbits_` prefix, stable hash on long or
 ## 10. Open decisions
 
 These items were OD-016 through OD-021. IDs are never reused, so they are OD-050 through OD-055.
-The defaults below are for the owner to accept or change. The coding agent must not close them on its own.
+The owner (Lucas) accepted every default below on 2026-12-10. They are recorded as D51 to D56 in `DECISIONS.md`.
 
 | ID | Was | Question | Default | Status |
 |---|---|---|---|---|
 | OD-050 | OD-016 | Does `Task` subclass `Satellite`? | Closed: no. | closed |
-| OD-051 | OD-017 | What does "confirmed" mean: the API accepted, or the satellite ran it? | Satellite ran it. Accepted is not enough to change status. | open |
-| OD-052 | OD-018 | What does the twin show after `unconfirmed`? | Last confirmed status, plus an `uncertain` flag. | open |
-| OD-053 | OD-019 | How long is the API timeout, and is it per kind? | 30 seconds, per-kind override. | open |
-| OD-054 | OD-020 | Can an `unconfirmed` command be reconciled later? | Yes, through a read-only API/service status call, then a human decision. | open |
-| OD-055 | OD-021 | Who owns the fixed failure-code list, including the `stale` and `dropped` mappings? | Spacecraft operator, with a demo list in v1; `stale` maps to `expired`. | open |
+| OD-051 | OD-017 | What does "confirmed" mean: the API accepted, or the satellite ran it? | Satellite ran it. Accepted is not enough to change status. | closed |
+| OD-052 | OD-018 | What does the twin show after `unconfirmed`? | Last confirmed status, plus an `uncertain` flag. | closed |
+| OD-053 | OD-019 | How long is the API timeout, and is it per kind? | 30 seconds, per-kind override. | closed |
+| OD-054 | OD-020 | Can an `unconfirmed` command be reconciled later? | Yes, through a read-only API/service status call, then a human decision. | closed |
+| OD-055 | OD-021 | Who owns the fixed failure-code list, including the `stale` and `dropped` mappings? | Spacecraft operator, with a demo list in v1; `stale` maps to `expired`; `dropped` maps to `failed` with a retryable failure report. | closed |

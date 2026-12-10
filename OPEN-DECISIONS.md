@@ -1,7 +1,7 @@
 # Open decisions
 
 Tracks open or unanswered engineering and design questions for Strands Orbits.
-Settled decisions live in `DECISIONS.md` (D1 to D50). Move an item there when it is closed.
+Settled decisions live in `DECISIONS.md` (D1 to D64). Move an item there when it is closed.
 
 ## How to use this file
 
@@ -75,11 +75,14 @@ Not decisions, but each needs a named owner before release.
 
 ## Task requirements
 
-OD-050 to OD-055 are the open items in `docs/task-requirements.md` under "Open decisions". They are tracked
-there. Do not reuse these IDs here.
+OD-050 to OD-055 are tracked in `docs/task-requirements.md` under "Open decisions". All six are closed (D51 to D56). Do not reuse these IDs here.
+
+## IST adapter
+
+OD-IST-1 to OD-IST-6 are tracked in `docs/ist-adapter-requirements.md` section 6. All six are closed (D57 to D62).
 
 ## Closed
 
-None yet.
+- 2026-12-10, Lucas: OD-050 to OD-055 (D51 to D56) and OD-IST-1 to OD-IST-6 (D57 to D62). The target Region (D63) and Ground Station scope (D64) were ruled the same day. OD-021, OD-027, and OD-031 stay open.
 
-Last reviewed: 2026-12-07.
+Last reviewed: 2026-12-10.

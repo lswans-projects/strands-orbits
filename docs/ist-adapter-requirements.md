@@ -129,14 +129,16 @@ R22. Logs hold metadata only: `command_id`, kind, `ist_key`, result code. No par
 
 ## 6. Open decisions
 
-| ID | Question | Default until decided |
-|---|---|---|
-| OD-IST-1 | Where does `data_tag` come from: plan header or per-row? | Plan header. |
-| OD-IST-2 | Is every `CollectImage` a maneuver needing a named human approval? A 1,000-image plan would need 1,000 approvals. | Yes, per row. Add a digest-list approval later. |
-| OD-IST-3 | How does a human mark an IST window `verified`? | Manual call, logged. No auto-verify. |
-| OD-IST-4 | Do IST battery and storage models match the twin's? If not, deltas drift. | Twin wins. Log the gap. |
-| OD-IST-5 | Do we ship IST code (CP-SAT, satkit) inside Orbits? | No. Rows only. Check IST license first. |
-| OD-IST-6 | Does the twin need `storage_gb`? | Add `storage_gb` and `image_count` to the status record. |
+All six were closed by the owner (Lucas) on 2026-12-10. They are recorded as D57 to D62 in `DECISIONS.md`.
+
+| ID | Question | Decision | Status | Date |
+|---|---|---|---|---|
+| OD-IST-1 | Where does `data_tag` come from: plan header or per-row? | Plan header. A missing or conflicting tag fails closed. | closed | 2026-12-10 |
+| OD-IST-2 | Is every `CollectImage` a maneuver needing a named human approval? A 1,000-image plan would need 1,000 approvals. | Yes, per row. A digest-list approval is later work. | closed | 2026-12-10 |
+| OD-IST-3 | How does a human mark an IST window `verified`? | Manual call, logged. No auto-verify. | closed | 2026-12-10 |
+| OD-IST-4 | Do IST battery and storage models match the twin's? If not, deltas drift. | Twin wins. Log the gap. | closed | 2026-12-10 |
+| OD-IST-5 | Do we ship IST code (CP-SAT, satkit) inside Orbits? | No. Rows only. Check the IST license before any future reuse. | closed | 2026-12-10 |
+| OD-IST-6 | Does the twin need `storage_gb`? | Yes. The status record carries `storage_gb` and `image_count`. | closed | 2026-12-10 |
 
 ## 7. Out of scope
 
