@@ -168,9 +168,9 @@ class FailureReport:
     received_at: datetime
 
     def __post_init__(self) -> None:
-        if self.code not in FAILURE_CODES:
+        if not isinstance(self.code, str) or self.code not in FAILURE_CODES:
             raise ValueError("unknown failure code")
-        if self.stage not in FAILURE_STAGES:
+        if not isinstance(self.stage, str) or self.stage not in FAILURE_STAGES:
             raise ValueError("unknown failure stage")
         if not isinstance(self.retryable, bool):
             raise ValueError("retryable must be bool")

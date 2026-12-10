@@ -187,6 +187,7 @@ class TaskingAPITests(unittest.TestCase):
         bad = {
             "unknown code": {"code": "exploded"},
             "unknown stage": {"stage": "orbit"},
+            "unhashable code": {"code": ["uplink"]},
             "int retryable": {"retryable": 1},
             "naive received_at": {"received_at": datetime(2026, 12, 10, 12, 0)},
         }

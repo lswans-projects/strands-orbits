@@ -75,7 +75,7 @@ class SimulatedTaskingAPI:
         if status == "executed" and gate_result.executed is not True:
             # Acceptance alone is not confirmation (D52).
             raise UnmappedGateResult("gate status executed without service execution has no task result mapping")
-        outcome = self.outcome(command, gate_result)
+        outcome = self.outcome(command, gate_result) if status == "failed" else None
         return TaskResult(
             command_id=gate_result.command_id,
             task_kind=command.kind,
