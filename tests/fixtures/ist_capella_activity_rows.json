@@ -1,0 +1,53 @@
+{
+  "source": {
+    "scenario": "intelligent-satellite-tasking/scenarios/capella.json",
+    "note": "Fake, scrambled Activity rows derived from the Capella scenario shape. No real mission or satellite data."
+  },
+  "rows": [
+    {
+      "spacecraft_id": "CAPELLA-1",
+      "simulation_id": "sim-capella-fake",
+      "activity_type": "COLLECTION",
+      "activity_start": "2026-01-18T00:05:00+00:00",
+      "activity_end": "2026-01-18T00:05:30+00:00",
+      "target_id": "Target_00",
+      "target_name": "Target 00",
+      "data_volume_gb": 1.25,
+      "power_delta_wh": -2.5,
+      "battery_after_wh": 797.5,
+      "storage_after_gb": 1.25,
+      "collection_id": "col-fake-001",
+      "collection_type": "spotlight"
+    },
+    {
+      "spacecraft_id": "CAPELLA-1",
+      "simulation_id": "sim-capella-fake",
+      "activity_type": "DOWNLINK",
+      "activity_start": "2026-01-18T00:10:00+00:00",
+      "activity_end": "2026-01-18T00:15:00+00:00",
+      "target_id": "AWS_Alaska_1",
+      "target_name": "AWS Alaska 1",
+      "data_volume_gb": 1.25,
+      "power_delta_wh": -0.5,
+      "battery_after_wh": 797.0,
+      "storage_after_gb": 0.0,
+      "linked_collection_ids": ["col-fake-001"]
+    },
+    {
+      "spacecraft_id": "CAPELLA-1",
+      "simulation_id": "sim-capella-fake",
+      "activity_type": "CHARGING",
+      "activity_start": "2026-01-18T00:20:00+00:00",
+      "activity_end": "2026-01-18T00:25:00+00:00",
+      "target_id": "",
+      "target_name": null,
+      "data_volume_gb": 0.0,
+      "power_delta_wh": 5.0,
+      "battery_after_wh": 802.0,
+      "storage_after_gb": 0.0,
+      "collection_id": null,
+      "collection_type": null,
+      "linked_collection_ids": null
+    }
+  ]
+}
