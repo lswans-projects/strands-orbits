@@ -23,7 +23,7 @@ def _no_dns(host: str) -> Sequence[str]:
     raise AssertionError("resolver must not be called")
 
 
-PUBLIC = _resolver("198.51.100.10")
+PUBLIC = _resolver("93.184.216.34")
 
 
 def _endpoint(url: str = "https://tasking.example", **overrides: object) -> TaskingEndpointConfig:
@@ -83,10 +83,49 @@ class TaskingEndpointConfigTests(unittest.TestCase):
             "fe80::1%eth0",
         ):
             with self.subTest(address=address), self.assertRaises(TaskingEndpointError):
-                _endpoint(resolver=_resolver("198.51.100.10", address))
+                _endpoint(resolver=_resolver("93.184.216.34", address))
         for resolver in (_resolver(), _resolver("not-an-ip")):
             with self.subTest(resolver=resolver), self.assertRaises(TaskingEndpointError):
                 _endpoint(resolver=resolver)
+
+    def test_rejects_reserved_and_documentation_addresses(self) -> None:
+        for address in (
+            "240.0.0.1",
+            "198.18.0.1",
+            "192.0.0.8",
+            "0.1.2.3",
+            "192.0.2.5",
+            "198.51.100.10",
+            "203.0.113.7",
+            "2002:a00:1::1",
+            "2001:db8::1",
+            "255.255.255.255",
+        ):
+            with self.subTest(address=address), self.assertRaises(TaskingEndpointError):
+                _endpoint(resolver=_resolver(address))
+        with self.assertRaises(TaskingEndpointError):
+            _endpoint(resolver=_resolver("93.184.216.34", "240.0.0.1"))
+
+    def test_endpoint_uses_shared_public_address_check(self) -> None:
+        tree = ast.parse(API_PATH.read_text())
+        functions = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        self.assertNotIn("_is_public", functions)
+        module_names = {
+            target.id
+            for node in tree.body
+            if isinstance(node, (ast.Assign, ast.AnnAssign))
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Name)
+        }
+        self.assertNotIn("_PRIVATE_NETWORKS", module_names)
+        self.assertTrue(
+            any(
+                isinstance(node, ast.ImportFrom)
+                and node.module == "network"
+                and any(alias.name == "address_is_public" for alias in node.names)
+                for node in tree.body
+            )
+        )
 
     def test_resolver_oserror_rejected(self) -> None:
         def broken(host: str) -> Sequence[str]:
@@ -100,7 +139,7 @@ class TaskingEndpointConfigTests(unittest.TestCase):
 
         def resolve(host: str) -> Sequence[str]:
             seen.append(host)
-            return ["198.51.100.10"]
+            return ["93.184.216.34"]
 
         endpoint = TaskingEndpointConfig(
             url="https://tasking.example",

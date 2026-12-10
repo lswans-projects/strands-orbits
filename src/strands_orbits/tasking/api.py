@@ -8,7 +8,7 @@ from typing import Protocol, runtime_checkable
 from urllib.parse import urlsplit, urlunsplit
 
 from ..command import Command, CommandResult, SimulatedCommandService
-from ..network import resolve_host
+from ..network import address_is_public, resolve_host
 from .task import TaskResult
 
 # stale, dropped, no_contact and duplicate wait on OD-055 and are deliberately unmapped.
@@ -43,30 +43,8 @@ class TaskingEndpointError(ValueError):
     """A tasking endpoint is not allowed."""
 
 
-# Explicit ranges: ipaddress.is_private also covers documentation nets such as 198.51.100.0/24.
-_PRIVATE_NETWORKS = tuple(
-    ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
-)
-
-
 def _normalize_host(host: str) -> str:
     return host.strip().lower().rstrip(".")
-
-
-def _is_public(value: str) -> bool:
-    try:
-        address = ipaddress.ip_address(value.split("%", 1)[0])
-    except ValueError:
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return not (
-        any(address in net for net in _PRIVATE_NETWORKS)
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_unspecified
-    )
 
 
 class TaskingEndpointConfig:
@@ -123,7 +101,7 @@ class TaskingEndpointConfig:
                 addresses = resolver(host) if resolver is not None else resolve_host(host, 443)
             except OSError as exc:
                 raise TaskingEndpointError("tasking endpoint host did not resolve") from exc
-        if not addresses or not all(_is_public(address) for address in addresses):
+        if not addresses or not all(address_is_public(address) for address in addresses):
             raise TaskingEndpointError("tasking endpoint must resolve only to public addresses")
 
     @property
