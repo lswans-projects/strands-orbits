@@ -201,7 +201,7 @@ class TaskingEndpointConfigTests(unittest.TestCase):
         service = Mock(spec=SimulatedCommandService)
         api = SimulatedTaskingAPI(service=service)
         command = Command(command_id="cmd-1", satellite_id="sat-1", kind="charge_sat")
-        result = api.adapt(command, CommandResult(command_id="cmd-1", status="executed", reason="test"))
+        result = api.adapt(command, CommandResult(command_id="cmd-1", status="executed", reason="test", executed=True))
         self.assertEqual(result.status, "executed")
         self.assertEqual(service.mock_calls, [])
         self.assertFalse(any("endpoint" in name for name in vars(api)))
