@@ -54,7 +54,8 @@ class SatelliteStatus:
 
 
 class SatelliteStatusStore:
-    """Holds one status per satellite; `apply_confirmed` is the only write path."""
+    """Holds one status per satellite. `apply_confirmed` is the only path that changes confirmed state;
+    `mark_uncertain` only raises the uncertain flag."""
 
     def __init__(self, *, clock: Callable[[], datetime] | None = None) -> None:
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -82,6 +83,13 @@ class SatelliteStatusStore:
         self._check_not_reentrant()
         with self._lock:
             return self._statuses[satellite_id]
+
+    def mark_uncertain(self, satellite_id: str) -> SatelliteStatus:
+        self._check_not_reentrant()
+        with self._lock:
+            status = replace(self._statuses[satellite_id], uncertain=True)
+            self._statuses[satellite_id] = status
+            return status
 
     def apply_confirmed(
         self,
@@ -113,6 +121,8 @@ class SatelliteStatusStore:
                 raise StatusWriteError("apply must not change satellite_id")
             if candidate.version != current.version:
                 raise StatusWriteError("apply must not change version")
+            if candidate.uncertain != current.uncertain:
+                raise StatusWriteError("apply must not change uncertain")
             now = self._clock()
             if not isinstance(now, datetime):
                 raise StatusWriteError("clock must return a datetime")
