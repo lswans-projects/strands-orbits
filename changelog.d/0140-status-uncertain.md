@@ -1,0 +1,1 @@
+- Added `SatelliteStatusStore.mark_uncertain`: after an unconfirmed result the twin keeps the last confirmed status and sets `uncertain=True`; a never-confirmed status still reads `unknown` (D53). `apply_confirmed` now rejects callbacks that change `uncertain`.
