@@ -110,6 +110,7 @@ OPEN: test that `bsk` installs and runs on the target OS and Python.
 - D32. Stop means a failure was detected and commands halt. Only a named human clears it. The agent cannot. Log it.
 - D33. Commands carry IDs (no repeat on retry), expiry (stale after the contact window), and a conflict rule (a second conflicting maneuver is held for a human).
 - D34. The distribution service owns the command queue. The agent still enforces IDs, expiry and conflict rules.
+- D51. `Task` is not a `Satellite` subclass. `Satellite` is one digital twin; `Task` is one repeatable command description. Closed by OD-050.
 
 ### 4.6 Orbit accuracy and algorithms
 
@@ -135,6 +136,24 @@ OPEN: test that `bsk` installs and runs on the target OS and Python.
 
 - D49. Ship the Strands Evals framework with the package. Use it for attack evals and for the questions the owner cannot answer until tested (for example how far SGP4 and Basilisk differ).
 - D50. Attack evals are in the companion file. OPEN: convert them to the Strands Evals format after reading its docs.
+
+### 4.9 Task flow, IST adapter, and deployment target
+
+Owner rulings, 2026-12-10.
+
+- D52. "Confirmed" means the simulated satellite ran the command. Acceptance by the API or the service alone never changes twin status. Closed by OD-051.
+- D53. After an `unconfirmed` result the twin shows the last confirmed status plus `uncertain=True`. A status that was never confirmed still reads `unknown`. Closed by OD-052.
+- D54. The tasking timeout is 30 seconds, with a per-kind override. Closed by OD-053.
+- D55. An `unconfirmed` command may be reconciled later through a read-only service status call followed by a human decision. There is no automatic retry. Closed by OD-054.
+- D56. The spacecraft operator owns the fixed failure-code list. Version 1 ships a demo list. Service `stale` maps to task result `expired`. Service `dropped` maps to `failed` with a retryable failure report. Closed by OD-055.
+- D57. `data_tag` comes from the plan header. A missing or conflicting tag fails closed. Closed by OD-IST-1.
+- D58. Every `CollectImage` is a maneuver and needs a named human approval for that one row. A digest-list approval is later work. Closed by OD-IST-2.
+- D59. A human marks an IST contact window `verified` through a manual, logged call. There is no automatic verification. Closed by OD-IST-3.
+- D60. When IST predictions and the twin disagree, the twin wins. The gap is logged as metadata. IST predictions are never copied into the twin. Closed by OD-IST-4.
+- D61. No IST code ships in Orbits. Orbits reads rows only. The IST license must be checked before any future reuse. Closed by OD-IST-5.
+- D62. The twin status record carries `storage_gb` and `image_count`. Closed by OD-IST-6.
+- D63. The target GovCloud Region is `us-gov-west-1`. AgentCore Runtime is not offered in `us-gov-east-1`.
+- D64. The Ground Station template stays commercial-only. AWS lists no GovCloud endpoint for Ground Station, so no GovCloud Ground Station deployment is claimed. Every command path stays simulated. OD-031 stays open.
 
 ## 5. Open items for the owner
 
