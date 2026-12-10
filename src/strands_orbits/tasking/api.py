@@ -4,15 +4,26 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 from urllib.parse import urlsplit, urlunsplit
 
 from ..command import Command, CommandResult, SimulatedCommandService
 from ..network import address_is_public, resolve_host
-from .task import TaskResult
+from .task import FailureReport, TaskResult
 
-# stale, dropped, no_contact and duplicate wait on OD-055 and are deliberately unmapped.
-_MAPPED_GATE_STATUSES = frozenset({"executed", "queued", "held", "denied"})
+# stale -> expired and dropped -> retryable failed per D56; no_contact and duplicate follow R13 and R18.
+_GATE_TO_TASK_STATUS = {
+    "executed": "executed",
+    "queued": "queued",
+    "held": "held",
+    "denied": "denied",
+    "stale": "expired",
+    "dropped": "failed",
+    "no_contact": "held",
+    "duplicate": "denied",
+}
 
 
 class UnmappedGateResult(ValueError):
@@ -24,18 +35,53 @@ class TaskingAPI(Protocol):
     def adapt(self, command: Command, gate_result: CommandResult) -> TaskResult: ...
 
 
+@dataclass(frozen=True)
+class Confirmed:
+    command_id: str
+    confirmed_at: datetime
+
+
+@dataclass(frozen=True)
+class Failed:
+    command_id: str
+    report: FailureReport
+
+
 class SimulatedTaskingAPI:
-    def __init__(self, service: SimulatedCommandService) -> None:
+    def __init__(self, service: SimulatedCommandService, *, clock: Callable[[], datetime] | None = None) -> None:
         self._service = service
+        self._clock = clock if clock is not None else lambda: datetime.now(UTC)
+
+    def _now(self) -> datetime:
+        now = self._clock()
+        if not isinstance(now, datetime) or now.utcoffset() is None:
+            raise ValueError("tasking clock must return a timezone-aware datetime")
+        return now
+
+    def outcome(self, command: Command, gate_result: CommandResult) -> Confirmed | Failed | None:
+        if gate_result.status == "executed" and gate_result.executed is True:
+            return Confirmed(gate_result.command_id, self._now())
+        if gate_result.status == "dropped":
+            report = FailureReport(
+                code="uplink", message=gate_result.reason, stage="uplink", retryable=True, received_at=self._now()
+            )
+            return Failed(gate_result.command_id, report)
+        return None
 
     def adapt(self, command: Command, gate_result: CommandResult) -> TaskResult:
-        if gate_result.status not in _MAPPED_GATE_STATUSES:
-            raise UnmappedGateResult(f"gate status {gate_result.status!r} has no task result mapping")
+        status = _GATE_TO_TASK_STATUS.get(gate_result.status) if isinstance(gate_result.status, str) else None
+        if status is None:
+            raise UnmappedGateResult("gate status has no task result mapping")
+        if status == "executed" and gate_result.executed is not True:
+            # Acceptance alone is not confirmation (D52).
+            raise UnmappedGateResult("gate status executed without service execution has no task result mapping")
+        outcome = self.outcome(command, gate_result)
         return TaskResult(
             command_id=gate_result.command_id,
             task_kind=command.kind,
             satellite_id=command.satellite_id,
-            status=gate_result.status,
+            status=status,
+            failure_report=outcome.report if isinstance(outcome, Failed) else None,
         )
 
 

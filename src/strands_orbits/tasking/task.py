@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import ClassVar
 
 from ..command import ManifestError, SatelliteManifest
+from ..text_security import sanitize_failure_text
 from .status import SatelliteStatus
 
 
@@ -152,6 +153,31 @@ class ChargeSat(Task):
 
 
 TASK_RESULT_STATUSES = frozenset({"executed", "queued", "failed", "denied", "held", "expired", "unconfirmed"})
+
+# Demo list for v1. The spacecraft operator owns the real list (D56).
+FAILURE_CODES = frozenset({"rejected", "uplink", "onboard", "timeout", "unknown"})
+FAILURE_STAGES = frozenset({"rejected", "uplink", "onboard", "timeout"})
+
+
+@dataclass(frozen=True)
+class FailureReport:
+    code: str
+    message: str
+    stage: str
+    retryable: bool
+    received_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.code not in FAILURE_CODES:
+            raise ValueError("unknown failure code")
+        if self.stage not in FAILURE_STAGES:
+            raise ValueError("unknown failure stage")
+        if not isinstance(self.retryable, bool):
+            raise ValueError("retryable must be bool")
+        if not isinstance(self.received_at, datetime) or self.received_at.utcoffset() is None:
+            raise ValueError("received_at must be a timezone-aware datetime")
+        object.__setattr__(self, "received_at", self.received_at.astimezone(UTC))
+        object.__setattr__(self, "message", sanitize_failure_text(self.message))
 
 
 def _is_text(value: object) -> bool:
