@@ -12,9 +12,18 @@ from strands_orbits import cli, features
 
 
 class FeatureFileTest(unittest.TestCase):
-    def test_no_file_means_only_the_free_core(self) -> None:
+    def test_no_file_means_the_free_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            self.assertEqual(features.load_enabled(Path(folder) / "none.toml"), set())
+            self.assertEqual(features.load_enabled(Path(folder) / "none.toml"), {"basilisk", "aws"})
+
+    def test_defaults_are_never_paid(self) -> None:
+        self.assertFalse([f.id for f in features.FEATURES if f.default_on and f.paid])
+
+    def test_an_empty_saved_choice_turns_the_defaults_off(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "f.toml"
+            features.save_enabled(set(), path)
+            self.assertEqual(features.load_enabled(path), set())
 
     def test_round_trip_and_core_is_not_stored(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -26,7 +35,7 @@ class FeatureFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.toml"
             path.write_text("enabled = [\n", encoding="utf-8")
-            self.assertEqual(features.load_enabled(path), set())
+            self.assertEqual(features.load_enabled(path), {"basilisk", "aws"})
             path.write_text('enabled = ["nope", "greenlight", 5, "geo"]\n', encoding="utf-8")
             self.assertEqual(features.load_enabled(path), {"geo"})
 
@@ -71,11 +80,11 @@ class EnvironmentTest(unittest.TestCase):
             features.apply_environment(chosen, path)
             self.assertEqual(chosen["ORBITS_GS_LIVE"], "false")
 
-    def test_off_by_default_sets_nothing(self) -> None:
+    def test_defaults_enable_basilisk_but_never_live_tasking(self) -> None:
         env: dict[str, str] = {}
         with tempfile.TemporaryDirectory() as folder:
             features.apply_environment(env, Path(folder) / "missing.toml")
-        self.assertEqual(env, {})
+        self.assertEqual(env, {"ORBITS_ENABLE_BASILISK": "true"})
 
 
 class SetupCommandTest(unittest.TestCase):
@@ -91,18 +100,23 @@ class SetupCommandTest(unittest.TestCase):
             saved = (Path(folder) / "features.toml").read_text() if (Path(folder) / "features.toml").exists() else ""
         return code, out.getvalue() + "\n--SAVED--\n" + saved
 
-    def test_default_answers_turn_nothing_on(self) -> None:
+    def test_default_answers_keep_the_free_defaults_and_no_paid_feature(self) -> None:
         code, text = self.run_cli(["setup"], answers=[""] * 10)
         self.assertEqual(code, 0)
-        self.assertIn("enabled = []", text)
+        self.assertIn('enabled = ["aws", "basilisk"]', text)
         self.assertIn("No cloud resource was created.", text)
 
     def test_choosing_ground_station_adds_aws_and_warns_about_cost(self) -> None:
-        code, text = self.run_cli(["setup", "--enable", "ground_station", "--yes"])
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            features.save_enabled(set(), Path(folder) / "features.toml")
+            with mock.patch.dict("os.environ", {"ORBITS_CONFIG_DIR": folder}), mock.patch("sys.stdout", out):
+                code = cli.main(["setup", "--enable", "ground_station", "--yes"])
+            saved = (Path(folder) / "features.toml").read_text()
         self.assertEqual(code, 0)
-        self.assertIn('"aws", "ground_station"', text)
-        self.assertIn("Also turning on aws", text)
-        self.assertIn("can cost money", text)
+        self.assertIn('"aws", "ground_station"', saved)
+        self.assertIn("Also turning on aws", out.getvalue())
+        self.assertIn("can cost money", out.getvalue())
 
     def test_turning_off_a_needed_feature_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

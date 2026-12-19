@@ -2,6 +2,7 @@
 
 A fresh install is free and local. It simulates satellites and runs the Strands tools on your computer.
 It creates no cloud resource and makes no AWS call.
+Basilisk and AWS access are on by default. They are free, and "on" only means the switch is set: install their packages with `pip install 'strands-orbits[basilisk,aws]'`. A paid feature is never on by default.
 
 ```
 pip install strands-orbits
@@ -12,9 +13,9 @@ strands-orbits setup         # choose what to turn on (asks one question per fea
 | Feature | Default | Cost | Extra to install |
 |---|---|---|---|
 | Simulation | on, always | free | none |
-| Basilisk simulator | off | free | `basilisk` |
+| Basilisk simulator | on | free | `basilisk` |
 | Highway buffers | off | free (calls the public Overpass service) | `geo` |
-| AWS access | off | free (your credentials, creates nothing) | `aws` |
+| AWS access | on | free (your credentials, creates nothing) | `aws` |
 | Live Ground Station tasking | off | AWS bills each reserved contact | `aws` |
 | Greenlight guard (preview) | not shipped yet | AgentCore Gateway, Lambda, CloudWatch while deployed | `aws` |
 
