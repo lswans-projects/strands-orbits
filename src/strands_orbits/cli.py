@@ -4,6 +4,8 @@
     strands-orbits chat                                    # interactive, default director
     strands-orbits plan --region -84.9,38.4,-80.5,42.0     # real windows, no model, no reservation
     strands-orbits init-director agent.py                  # write a director template
+    strands-orbits setup                                   # choose which optional features to turn on
+    strands-orbits features                                # show what is on, what each costs, what is missing
 
 Reserving a contact always waits for you to type a one-time code on the terminal (/dev/tty).
 """
@@ -18,6 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from . import features
 from .chat import _model
 from .director import TEMPLATE, DirectorError, compose_agent, load_director, make_context
 from .errors import OrbitsError
@@ -41,6 +44,12 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--min-coverage", type=float, default=0.5)
     init = sub.add_parser("init-director", help="write a launch director template")
     init.add_argument("path", nargs="?", default="agent.py")
+    setup = sub.add_parser("setup", help="choose which optional features to turn on (creates nothing in the cloud)")
+    setup.add_argument("--enable", action="append", default=[], metavar="FEATURE")
+    setup.add_argument("--disable", action="append", default=[], metavar="FEATURE")
+    setup.add_argument("--yes", action="store_true", help="do not ask; apply --enable and --disable only")
+    listing = sub.add_parser("features", help="show optional features, their cost and what is missing")
+    listing.add_argument("--json", action="store_true")
     return parser
 
 
@@ -94,10 +103,98 @@ def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
             agent(line)
 
 
+def _status(feature: features.Feature, enabled: set[str]) -> str:
+    if not feature.available:
+        return "planned"
+    if feature.always_on:
+        return "on (core)"
+    return "on" if feature.id in enabled else "off"
+
+
+def _cmd_features(args: argparse.Namespace, out: Any) -> int:
+    enabled = features.load_enabled()
+    if args.json:
+        rows = [
+            {
+                "id": f.id,
+                "status": _status(f, enabled),
+                "cost": f.cost,
+                "missing_packages": features.missing_packages(f),
+                "extra": f.extra,
+            }
+            for f in features.FEATURES
+        ]
+        print(json.dumps(rows, indent=2), file=out)
+        return 0
+    for f in features.FEATURES:
+        note = f" (install: pip install 'strands-orbits[{f.extra}]')" if features.missing_packages(f) else ""
+        print(f"{f.id:<15} {_status(f, enabled):<10} cost: {f.cost}{note}", file=out)
+    print(f"\nChoices are stored in {features.config_path()}. Change them with: strands-orbits setup", file=out)
+    return 0
+
+
+def _ask(question: str, default: bool) -> bool:
+    answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+    return default if not answer else answer in {"y", "yes"}
+
+
+def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
+    enabled = features.load_enabled()
+    interactive = not args.yes and not args.enable and not args.disable
+    if interactive:
+        print(
+            "Choose what to turn on. The free local core is always on. Nothing here creates cloud resources.\n",
+            file=out,
+        )
+        for f in features.FEATURES:
+            if f.always_on:
+                continue
+            print(f"{f.title}: {f.summary}\n  Cost: {f.cost}", file=out)
+            if not f.available:
+                print("  Not shipped yet.\n", file=out)
+                continue
+            if _ask("  Turn it on?", f.id in enabled):
+                enabled.add(f.id)
+            else:
+                enabled.discard(f.id)
+            print(file=out)
+    for item in args.enable:
+        enabled.add(features.get(item).id)
+    for item in args.disable:
+        feature = features.get(item)
+        if feature.always_on:
+            raise features.FeatureError(f"{feature.id} is the core and cannot be turned off")
+        needed_by = features.dependents(feature.id, enabled - {feature.id})
+        if needed_by:
+            raise features.FeatureError(f"{feature.id} is needed by {', '.join(needed_by)}; turn those off first")
+        enabled.discard(feature.id)
+    resolved = features.resolve(enabled)
+    for added in sorted(resolved - enabled):
+        print(f"Also turning on {added}, which a chosen feature needs.", file=out)
+    path = features.save_enabled(resolved)
+    print(f"Saved to {path}.", file=out)
+    hint = features.install_hint(resolved)
+    if hint:
+        print(f"Packages missing for your choices. Install them with:\n  {hint}", file=out)
+    paid = [features.get(item).title for item in sorted(resolved) if features.get(item).paid]
+    if paid:
+        print("These can cost money once you use them: " + "; ".join(paid) + ".", file=out)
+    print("No cloud resource was created.", file=out)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    handlers = {"chat": _cmd_chat, "plan": _cmd_plan, "init-director": _cmd_init}
+    handlers = {
+        "chat": _cmd_chat,
+        "plan": _cmd_plan,
+        "init-director": _cmd_init,
+        "setup": _cmd_setup,
+        "features": _cmd_features,
+    }
     try:
+        if args.command in {"chat", "plan"}:
+            features.apply_environment()
         return handlers[args.command](args, sys.stdout)
     except (OrbitsError, ValueError) as exc:
         print(f"strands-orbits: {exc}", file=sys.stderr)
