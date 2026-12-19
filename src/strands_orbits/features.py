@@ -33,6 +33,7 @@ class Feature:
     needs: tuple[str, ...] = ()  # other features it needs
     available: bool = True  # False = designed but not shipped yet
     always_on: bool = False
+    default_on: bool = False  # on until the user says otherwise; never a paid feature
 
     @property
     def paid(self) -> bool:
@@ -54,6 +55,8 @@ FEATURES: tuple[Feature, ...] = (
         cost="free",
         extra="basilisk",
         module="Basilisk",
+        env=(("ORBITS_ENABLE_BASILISK", "true"),),
+        default_on=True,
     ),
     Feature(
         id="geo",
@@ -70,6 +73,7 @@ FEATURES: tuple[Feature, ...] = (
         cost="free",
         extra="aws",
         module="boto3",
+        default_on=True,
     ),
     Feature(
         id="ground_station",
@@ -114,16 +118,20 @@ def config_path(env: Mapping[str, str] | None = None) -> Path:
     return Path(base) / "strands-orbits" / "features.toml"
 
 
+def default_enabled() -> set[str]:
+    return {f.id for f in FEATURES if f.default_on and f.available and not f.paid}
+
+
 def load_enabled(path: Path | None = None) -> set[str]:
-    """The features the user turned on. A missing or unreadable file means only the free core."""
+    """The features that are on. No saved choice (or an unreadable file) means the free defaults."""
     path = path or config_path()
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
-        return set()
+        return default_enabled()
     listed = data.get("enabled", [])
     if not isinstance(listed, list):
-        return set()
+        return default_enabled()
     return {item for item in listed if isinstance(item, str) and item in _BY_ID and _BY_ID[item].available}
 
 
