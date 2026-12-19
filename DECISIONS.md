@@ -2,7 +2,7 @@
 
 Owner: Lucas. Written 2026-12-05. For the builder agent.
 Status: design decisions, not built. Anything marked OPEN needs the owner before you build it.
-Companion file: `/local/home/luswanso/.kiro/crew/workspace/strands-orbits/evals/attack-evals.md` (37 attack evals with pass lines). Release rule: all pass, or the release is blocked.
+Companion file: `evals/attack-evals.md` (37 attack evals with pass lines). Release rule: all pass, or the release is blocked.
 
 ## 1. What it is
 

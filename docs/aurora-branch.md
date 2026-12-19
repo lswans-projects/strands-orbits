@@ -15,7 +15,7 @@ Wait for the branch to become available, then set `BRANCH_ENDPOINT` and run the 
 
 ```bash
 export ORBITS_TEST_POSTGRES_DSN="host=${BRANCH_ENDPOINT} port=5432 dbname=postgres user=${PGUSER} password=${PGPASSWORD} sslmode=require"
-cd /local/home/luswanso/.kiro/crew/workspace/strands-orbits
+cd strands-orbits
 hatch run test tests/test_schema_skill.py
 ```
 
