@@ -199,6 +199,8 @@ A maneuver returns `denied` without a human-signed approval. A human can create 
 
 ```bash
 ORBITS_GS_LIVE=true ORBITS_GS_MISSION_PROFILE_ARN=arn:aws:groundstation:... orbits-chat
+# or, with your own launch-director file (see docs/ground-station-live.md):
+strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow ..."
 ```
 
 You: "downlink a VIIRS pass over Ohio and southern Michigan tomorrow." The agent plans real windows with an estimated region coverage, shows candidates, and reserves one only after you type a one-time code on the terminal. The model cannot answer that prompt. Setup, limits, and the end-to-end flow are in [docs/ground-station-live.md](docs/ground-station-live.md).

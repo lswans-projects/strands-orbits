@@ -8,13 +8,12 @@ The approval prompt is printed on this terminal and read from it. The model cann
 from __future__ import annotations
 
 import os
-import sys
 from collections.abc import Sequence
 from typing import Any
 
 from strands import Agent
 
-from .groundstation import ContactTasker, GroundStationSettings, build_tasker, ground_station_tool
+from .groundstation import ContactTasker, ground_station_tool
 
 # GeoNeMo tools the chat may use. All are reads; nothing here can write or start a job.
 GEONEMO_READ_TOOLS = ["catalog_search", "catalog_get_record", "collection_layers_list", "collection_layer_read"]
@@ -71,22 +70,11 @@ def _model() -> Any:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    settings = GroundStationSettings.from_env()
-    if not settings.live:
-        print("Live Ground Station tasking is off. Set ORBITS_GS_LIVE=true to use this chat.", file=sys.stderr)
-        return 2
-    tasker = build_tasker(settings)
-    mcp_url = os.environ.get("ORBITS_GS_GEONEMO_MCP_URL", "")
-    agent = build_agent(tasker, model=_model(), geonemo_mcp_url=mcp_url, geonemo_token=settings.geonemo_token)
-    print("Strands Orbits. Real downlink contacts need your approval here. Ctrl-D to quit.")
-    while True:
-        try:
-            line = input("\nyou> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return 0
-        if line:
-            agent(line)
+    """Kept for the ``orbits-chat`` command: the same as ``strands-orbits chat``."""
+
+    from .cli import main as cli_main
+
+    return cli_main(["chat", *(argv or [])])
 
 
 if __name__ == "__main__":

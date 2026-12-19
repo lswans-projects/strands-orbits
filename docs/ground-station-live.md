@@ -71,3 +71,17 @@ you ask  ->  plan (real windows, estimated coverage)  ->  you pick one  ->  rese
 - The receiver image must start its receiving service on boot. That was not verified here.
 - AWS bills per contact minute and for the receiver instance. Check current pricing before approving.
 - The `status` lookups are best effort. One failing lookup is reported and does not hide the others.
+
+## One-line launch director
+
+```
+pip install -e ".[geo]"
+strands-orbits init-director agent.py
+strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow and create a euclidean distance buffer around the main highways of ~1km."
+```
+
+- `agent.py` is trusted code. Read it before you run it. It may define `SYSTEM_PROMPT_EXTRA`, `tools(ctx)` or `TOOLS`, and `build(ctx)`. It cannot replace `orbits_ground_station`.
+- "Best pass" is the first `plan` candidate: highest estimated coverage, then closest approach.
+- You still type the approval code on the terminal before any reservation.
+- The highway buffer uses OpenStreetMap data (ODbL, © OpenStreetMap contributors).
+- `strands-orbits plan --region=-84.9,38.4,-80.5,42.0` lists windows with no model and no reservation.
