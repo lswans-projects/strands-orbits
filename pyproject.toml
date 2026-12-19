@@ -27,8 +27,9 @@ dependencies = [
 [project.optional-dependencies]
 basilisk = ["bsk>=2.5"]
 aws = ["boto3>=1.43"]
+geo = ["shapely>=2.0", "pyproj>=3.6"]
 evals = ["strands-agents-evals>=1.1,<2"]
-all = ["strands-orbits[basilisk,aws,evals]"]
+all = ["strands-orbits[basilisk,aws,evals,geo]"]
 dev = [
     "cfn-lint>=1.61",
     "hatch>=1.14",
@@ -41,6 +42,10 @@ dev = [
     "ruff>=0.6",
     "strands-agents-evals>=1.1,<2",
 ]
+
+[project.scripts]
+strands-orbits = "strands_orbits.cli:main"
+orbits-chat = "strands_orbits.chat:main"
 
 [project.urls]
 Homepage = "https://github.com/strands-labs/orbits"
@@ -86,7 +91,7 @@ strict = true
 files = ["src/strands_orbits"]
 
 [[tool.mypy.overrides]]
-module = ["Basilisk.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
+module = ["Basilisk.*", "boto3.*", "botocore.*", "shapely.*", "pyproj.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -1,0 +1,87 @@
+# Live Ground Station tasking
+
+Plan a real AWS Ground Station downlink of NOAA-20 / JPSS-1 (VIIRS direct broadcast) over a region, reserve it after you approve, and follow it to a GeoNeMo record and GeoTIFF layer.
+
+This is opt-in and separate from the simulation. It is not FedRAMP-authorized, ITAR-certified, or production-ready. It uses public-broadcast data only.
+
+## What it can and cannot do
+
+| It can | It cannot |
+|---|---|
+| Read AWS Ground Station windows (`ListContacts`, status AVAILABLE) for one station and one satellite | Command or uplink to any satellite |
+| Estimate which windows should see a region (SGP4 plus a nominal swath) | Promise coverage, clear sky, or data quality |
+| Reserve one downlink contact after you type a one-time code on the terminal | Reserve without that code. The model cannot answer the prompt |
+| Start and stop the receiver around the contact (EventBridge Scheduler) | Touch any other instance |
+| Cancel contacts that carry its own tags | Cancel anyone else's contacts |
+| Report the contact, receiver, pipeline run and GeoNeMo record | Demodulate. AWS managed demodulation and your receiver do that |
+
+## Safety checks, in code
+
+- Mission profile must be the configured ARN and every config must be a reviewed downlink or delivery type. Any `uplink` config, or an unknown type, is refused.
+- Only NORAD 43013 is allowed. The orbit record must be for that satellite.
+- A contact is at most `ORBITS_GS_MAX_CONTACT_SECONDS` (default 900), at most `ORBITS_GS_MAX_PENDING` (default 3) can be pending in AWS, and it must start more than 2 minutes out.
+- The approval text states the station, time, length, estimated coverage, that AWS bills per contact minute, the receiver it will start, and whether it will enable the pipeline rule. The code you type is derived from the whole request.
+- If scheduling the receiver fails after a reservation, the reservation is cancelled.
+- Reservations carry the tags `orbits-request` and `orbits-approved-by`. The IAM policy in `templates/ground-station-tasking.yaml` only allows reserving with those tags and cancelling contacts that have them. IAM cannot scope `ReserveContact` to a mission profile or satellite, so the tool does.
+
+## Set up
+
+1. Deploy the downlink-only mission profile and a receiver (your own stacks). This module needs the mission profile ARN and the receiver instance id.
+2. Deploy the permissions:
+
+   ```bash
+   aws cloudformation deploy --stack-name strands-orbits-gs-tasking \
+     --template-file templates/ground-station-tasking.yaml --capabilities CAPABILITY_IAM \
+     --parameter-overrides MissionProfileArn=<arn> ReceiverInstanceId=<i-...> \
+       PipelineRuleName=<rule> PipelineStateMachineName=<name>
+   ```
+
+   Attach the `OperatorPolicyArn` output to the person or role that runs the chat. The template attaches nothing.
+3. Set the environment:
+
+   | Variable | Meaning |
+   |---|---|
+   | `ORBITS_GS_LIVE=true` | Turn the module on. Default off |
+   | `ORBITS_GS_MISSION_PROFILE_ARN` | Required |
+   | `ORBITS_GS_REGION`, `ORBITS_GS_STATION` | Default `us-east-2`, `Ohio 1` |
+   | `ORBITS_GS_RECEIVER_INSTANCE_ID`, `ORBITS_GS_SCHEDULER_ROLE_ARN` | Set together. Enables receiver start and stop |
+   | `ORBITS_GS_PIPELINE_RULE`, `ORBITS_GS_PIPELINE_STATE_MACHINE_ARN` | Optional. Enable the rule on request, and read runs |
+   | `ORBITS_GS_GEONEMO_URL`, `ORBITS_GS_GEONEMO_TOKEN` | Optional. A loopback GeoNeMo API (an SSM port forward) for `status` |
+   | `ORBITS_GS_GEONEMO_MCP_URL` | Optional. Gives the chat four read-only GeoNeMo tools |
+   | `ORBITS_MODEL_ID` | Optional Bedrock model id for the chat |
+
+4. Run `orbits-chat`.
+
+## The flow
+
+```text
+you ask  ->  plan (real windows, estimated coverage)  ->  you pick one  ->  reserve
+         ->  YOU type the code on the terminal        ->  ReserveContact + receiver schedules
+         ->  receiver starts  ->  contact  ->  contact COMPLETED
+         ->  EventBridge rule starts the processing pipeline (if enabled)
+         ->  products in S3  ->  GeoNeMo catalog record + GeoTIFF layer
+         ->  status shows each step
+```
+
+## Limits and what is not verified
+
+- A real reservation followed by a full contact and pipeline run has not been run by the agent. Planning was run against a real account (read-only).
+- Coverage is a model estimate. The swath half-width is a nominal 1,500 km. Direct broadcast only sees what the satellite looks at while it is in view of the station, so regions far from the station never qualify.
+- The orbit record can be up to about 96 hours old at the far end of a 72 hour plan; the candidate shows the age and the error range.
+- The receiver image must start its receiving service on boot. That was not verified here.
+- AWS bills per contact minute and for the receiver instance. Check current pricing before approving.
+- The `status` lookups are best effort. One failing lookup is reported and does not hide the others.
+
+## One-line launch director
+
+```
+pip install -e ".[geo]"
+strands-orbits init-director agent.py
+strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow and create a euclidean distance buffer around the main highways of ~1km."
+```
+
+- `agent.py` is trusted code. Read it before you run it. It may define `SYSTEM_PROMPT_EXTRA`, `tools(ctx)` or `TOOLS`, and `build(ctx)`. It cannot replace `orbits_ground_station`.
+- "Best pass" is the first `plan` candidate: highest estimated coverage, then closest approach.
+- You still type the approval code on the terminal before any reservation.
+- The highway buffer uses OpenStreetMap data (ODbL, © OpenStreetMap contributors).
+- `strands-orbits plan --region=-84.9,38.4,-80.5,42.0` lists windows with no model and no reservation.

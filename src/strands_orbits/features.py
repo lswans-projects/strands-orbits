@@ -1,0 +1,184 @@
+"""Optional features and the install-time choice of which to turn on.
+
+Nothing here creates a cloud resource, installs a package or calls AWS. It reads and writes one small
+file of choices. A paid feature is off until the user turns it on, and turning it on only sets a
+switch: any deploy stays a separate command the user runs on purpose.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import tomllib
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from .errors import OrbitsError
+
+
+class FeatureError(OrbitsError):
+    """An unknown or unavailable feature."""
+
+
+@dataclass(frozen=True)
+class Feature:
+    id: str
+    title: str
+    summary: str
+    cost: str  # "free" or a plain note on what it can cost
+    extra: str = ""  # pip extra that provides its packages
+    module: str = ""  # a module that must import for the feature to work
+    env: tuple[tuple[str, str], ...] = ()  # environment defaults set when it is on
+    needs: tuple[str, ...] = ()  # other features it needs
+    available: bool = True  # False = designed but not shipped yet
+    always_on: bool = False
+    default_on: bool = False  # on until the user says otherwise; never a paid feature
+
+    @property
+    def paid(self) -> bool:
+        return self.cost != "free"
+
+
+FEATURES: tuple[Feature, ...] = (
+    Feature(
+        id="simulation",
+        title="Simulation",
+        summary="Simulated satellites, SGP4 passes and the Strands tools. Runs on your computer.",
+        cost="free",
+        always_on=True,
+    ),
+    Feature(
+        id="basilisk",
+        title="Basilisk simulator",
+        summary="High-fidelity orbit physics (optional, large install).",
+        cost="free",
+        extra="basilisk",
+        module="Basilisk",
+        env=(("ORBITS_ENABLE_BASILISK", "true"),),
+        default_on=True,
+    ),
+    Feature(
+        id="geo",
+        title="Highway buffers",
+        summary="Euclidean buffers around OpenStreetMap roads. Calls the public Overpass service.",
+        cost="free",
+        extra="geo",
+        module="shapely",
+    ),
+    Feature(
+        id="aws",
+        title="AWS access",
+        summary="boto3 client code. Uses your own AWS credentials. Creates nothing by itself.",
+        cost="free",
+        extra="aws",
+        module="boto3",
+        default_on=True,
+    ),
+    Feature(
+        id="ground_station",
+        title="Live Ground Station tasking",
+        summary="Plan and reserve real AWS Ground Station downlink contacts. Each reservation needs your "
+        "typed approval code.",
+        cost="AWS bills each reserved contact, plus any receiver and pipeline you run.",
+        extra="aws",
+        module="boto3",
+        env=(("ORBITS_GS_LIVE", "true"),),
+        needs=("aws",),
+    ),
+    Feature(
+        id="greenlight",
+        title="AWS Greenlight guard (preview)",
+        summary="Reservations go through an AgentCore Gateway that blocks them without your authorization. "
+        "You deploy the Gateway yourself (docs/greenlight-setup.md); until you do, the agent will not start.",
+        cost="AgentCore Gateway, Lambda, DynamoDB and CloudWatch charges while deployed.",
+        extra="aws",
+        module="boto3",
+        env=(("ORBITS_GREENLIGHT", "true"),),
+        needs=("ground_station",),
+    ),
+)
+
+_BY_ID = {feature.id: feature for feature in FEATURES}
+
+
+def get(feature_id: str) -> Feature:
+    try:
+        return _BY_ID[feature_id]
+    except KeyError:
+        raise FeatureError(f"unknown feature {feature_id!r}; choose from: {', '.join(_BY_ID)}") from None
+
+
+def config_path(env: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    explicit = env.get("ORBITS_CONFIG_DIR", "").strip()
+    if explicit:
+        return Path(explicit).expanduser() / "features.toml"
+    base = env.get("XDG_CONFIG_HOME", "").strip() or str(Path.home() / ".config")
+    return Path(base) / "strands-orbits" / "features.toml"
+
+
+def default_enabled() -> set[str]:
+    return {f.id for f in FEATURES if f.default_on and f.available and not f.paid}
+
+
+def load_enabled(path: Path | None = None) -> set[str]:
+    """The features that are on. No saved choice (or an unreadable file) means the free defaults."""
+    path = path or config_path()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return default_enabled()
+    listed = data.get("enabled", [])
+    if not isinstance(listed, list):
+        return default_enabled()
+    return {item for item in listed if isinstance(item, str) and item in _BY_ID and _BY_ID[item].available}
+
+
+def save_enabled(enabled: set[str], path: Path | None = None) -> Path:
+    path = path or config_path()
+    chosen = sorted(item for item in enabled if not get(item).always_on)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = "# Written by `strands-orbits setup`. Edit with `strands-orbits setup`, or by hand.\n"
+    body += "enabled = [" + ", ".join(f'"{item}"' for item in chosen) + "]\n"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def missing_packages(feature: Feature, find: Callable[[str], object | None] = importlib.util.find_spec) -> bool:
+    """True when the feature needs a module that is not installed."""
+    return bool(feature.module) and find(feature.module) is None
+
+
+def resolve(requested: set[str]) -> set[str]:
+    """Add what each requested feature needs. Refuse a feature that is not shipped."""
+    result: set[str] = set()
+    pending = list(requested)
+    while pending:
+        item = pending.pop()
+        feature = get(item)
+        if not feature.available:
+            raise FeatureError(f"{feature.id} is not available yet")
+        if item not in result:
+            result.add(item)
+            pending.extend(feature.needs)
+    return result
+
+
+def dependents(feature_id: str, enabled: set[str]) -> list[str]:
+    return sorted(item for item in enabled if feature_id in get(item).needs)
+
+
+def install_hint(features: set[str]) -> str:
+    extras = sorted({get(item).extra for item in features if get(item).extra and missing_packages(get(item))})
+    return f"pip install 'strands-orbits[{','.join(extras)}]'" if extras else ""
+
+
+def apply_environment(env: dict[str, str] | None = None, path: Path | None = None) -> set[str]:
+    """Set the defaults of every enabled feature. Variables already set always win."""
+    target = os.environ if env is None else env
+    enabled = load_enabled(path)
+    for item in enabled:
+        for name, value in get(item).env:
+            target.setdefault(name, value)
+    return enabled
