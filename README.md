@@ -6,6 +6,10 @@
 
 There is no path that sends a command to a real satellite. The simulation touches no real system. The opt-in [live Ground Station module](docs/ground-station-live.md) reserves downlink contacts on a public-broadcast satellite and nothing else. Test data is fake and scrambled. No real ITAR data belongs in this repository.
 
+## Optional features
+
+A fresh install is free and local. Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
+
 ## Status
 
 Phases 1-7 are implemented in this local demo: simulated `Simulation`, `Satellite`, and `Policy` interfaces; sgp4, Skyfield, and optional Basilisk backends; strict TLE/OMM feed parsing; recognized-source checks; no-redirect, private-address-blocking, pinned-address fetch; a validated local feed store; an IMDSv2-only metadata client; an Aurora-compatible schema skill with DBA-owned tags, masked views, and a name linter; a tool output filter with group-size limits, query budgets, rounded values, and scrubbed errors and logs; identity-bound data tools with US-person claim checks and revocation; a simulated command gate with manifests, human approvals, banned commands, keep-out checks, conflict holds, e-stop, and a local Greenlight process hook; and light-time, processing, contact, drop, and queue models. Position answers carry model name, TLE age, and an error range. Planning refuses stale TLEs. All local tests pass, but the release rule is not met until the deployment checks in `docs/eval-status.md` pass in the intended environment.

@@ -77,3 +77,9 @@ The Lambda stays the real check. Greenlight is the outside wall and the audit re
 - The coding agent that runs Greenlight sends your documents and recorded tool calls to its model provider. Do not include account ids or role ARNs in sources you give it.
 - Rules about a fact no tool returns are reported as not enforceable. `check_authorization` exists to give them one.
 - The Gateway only sees calls routed through it. IAM must make that the only path.
+
+## Opt-in principle
+
+Greenlight is an optional feature, off by default (`strands-orbits features`). A plain install never
+creates a cloud resource. The deploy scripts are separate commands the user runs on purpose, each
+documented with its cost and a matching teardown. Nothing in the package calls a deploy for the user.
