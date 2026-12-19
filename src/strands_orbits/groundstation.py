@@ -438,6 +438,19 @@ class _Held:
     created: datetime
 
 
+@dataclass(frozen=True)
+class _Review:
+    """Everything a person is shown before deciding, and what booking needs afterwards."""
+
+    candidate: ContactCandidate
+    profile: Mapping[str, Any]
+    digest: str
+    code: str
+    summary: str
+    start_receiver: datetime
+    stop_receiver: datetime
+
+
 @dataclass
 class ContactTasker:
     settings: GroundStationSettings
@@ -519,10 +532,50 @@ class ContactTasker:
             f"{instance['State']['Name']}) will be started before and stopped after the contact."
         )
 
+    def candidate(self, candidate_id: str) -> ContactCandidate:
+        """A candidate from the last plan. Raises if it is unknown or too old."""
+        with self._lock:
+            held = self._candidates.get(candidate_id)
+        if held is None or self.now() - held.created > self.CANDIDATE_TTL:
+            raise GroundStationError("unknown or expired candidate_id; run plan again")
+        return held.candidate
+
     def reserve(
         self, candidate_id: str, *, requested_by: str = "agent", enable_pipeline_rule: bool = False
     ) -> dict[str, Any]:
         self._require_live()
+        review = self._review(candidate_id, requested_by, enable_pipeline_rule)
+        approved_by = self.approver.approve(review.summary, review.code, self.settings.approval_ttl_seconds)
+        if approved_by is None:
+            self._audit("reserve_denied", candidate=candidate_id, digest=review.digest[:16])
+            return {"status": "denied", "reason": "no human approval", "candidate_id": candidate_id}
+        return self._book(
+            review, approved_by, requested_by, enable_pipeline_rule, review.start_receiver, review.stop_receiver
+        )
+
+    def authorize(self, candidate_id: str, *, requested_by: str = "agent") -> dict[str, Any]:
+        """Ask the person, and return the facts of an approved window. Books nothing.
+
+        The caller turns an approval into a grant that a gateway tool can use once. Receiver and pipeline-rule
+        choices are not part of a grant: the gateway tool decides those from its own settings.
+        """
+        self._require_live()
+        review = self._review(candidate_id, requested_by, False)
+        approved_by = self.approver.approve(review.summary, review.code, self.settings.approval_ttl_seconds)
+        if approved_by is None:
+            self._audit("authorize_denied", candidate=candidate_id, digest=review.digest[:16])
+            return {"status": "denied", "reason": "no human approval", "candidate_id": candidate_id}
+        self._audit("authorized", candidate=candidate_id, approved_by=approved_by, digest=review.digest[:16])
+        return {
+            "status": "approved",
+            "approved_by": approved_by,
+            "digest": review.digest,
+            "ground_station": review.candidate.ground_station,
+            "start": review.candidate.start,
+            "end": review.candidate.end,
+        }
+
+    def _review(self, candidate_id: str, requested_by: str, enable_pipeline_rule: bool) -> _Review:
         with self._lock:
             held = self._candidates.get(candidate_id)
         if held is None or self.now() - held.created > self.CANDIDATE_TTL:
@@ -571,10 +624,18 @@ class ContactTasker:
             f"This is billed by AWS Ground Station per contact minute; check current pricing.\n"
             f"{self._receiver_summary()}{rule_note}\nRequested by: {requested_by}. Request digest {digest[:16]}."
         )
-        approved_by = self.approver.approve(summary, code, self.settings.approval_ttl_seconds)
-        if approved_by is None:
-            self._audit("reserve_denied", candidate=candidate_id, digest=digest[:16])
-            return {"status": "denied", "reason": "no human approval", "candidate_id": candidate_id}
+        return _Review(candidate, profile, digest, code, summary, start_receiver, stop_receiver)
+
+    def _book(
+        self,
+        review: _Review,
+        approved_by: str,
+        requested_by: str,
+        enable_pipeline_rule: bool,
+        start_receiver: datetime,
+        stop_receiver: datetime,
+    ) -> dict[str, Any]:
+        candidate, digest = review.candidate, review.digest
         reserved = self.clients.groundstation.reserve_contact(
             missionProfileArn=self.settings.mission_profile_arn,
             satelliteArn=self.planner.satellite_arn,

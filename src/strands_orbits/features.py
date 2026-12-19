@@ -89,13 +89,13 @@ FEATURES: tuple[Feature, ...] = (
     Feature(
         id="greenlight",
         title="AWS Greenlight guard (preview)",
-        summary="An outside check that blocks reservations without your authorization. Needs an AgentCore "
-        "Gateway. Not shipped yet.",
-        cost="AgentCore Gateway, Lambda and CloudWatch charges while deployed.",
+        summary="Reservations go through an AgentCore Gateway that blocks them without your authorization. "
+        "You deploy the Gateway yourself (docs/greenlight-setup.md); until you do, the agent will not start.",
+        cost="AgentCore Gateway, Lambda, DynamoDB and CloudWatch charges while deployed.",
         extra="aws",
         module="boto3",
+        env=(("ORBITS_GREENLIGHT", "true"),),
         needs=("ground_station",),
-        available=False,
     ),
 )
 

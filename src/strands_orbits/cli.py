@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -48,6 +49,12 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--enable", action="append", default=[], metavar="FEATURE")
     setup.add_argument("--disable", action="append", default=[], metavar="FEATURE")
     setup.add_argument("--yes", action="store_true", help="do not ask; apply --enable and --disable only")
+    guard = sub.add_parser("greenlight", help="the optional Greenlight guard (builds a file; deploys nothing)")
+    guard_sub = guard.add_subparsers(dest="greenlight_command", required=True)
+    package = guard_sub.add_parser("package", help="write the Lambda zip for the Gateway tools")
+    package.add_argument("--out", default="orbits-gateway-tools.zip", metavar="FILE")
+    target = guard_sub.add_parser("target-config", help="print the Gateway target JSON for the Lambda")
+    target.add_argument("--lambda-arn", required=True, metavar="ARN")
     listing = sub.add_parser("features", help="show optional features, their cost and what is missing")
     listing.add_argument("--json", action="store_true")
     return parser
@@ -90,6 +97,8 @@ def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
     ctx = make_context(settings, tasker, model=model, geonemo_mcp_url=os.environ.get("ORBITS_GS_GEONEMO_MCP_URL", ""))
     agent = compose_agent(director, ctx)
     if args.msg:
+        if ctx.gateway is not None:
+            ctx.gateway.new_session()
         agent(args.msg)
         return 0
     print("Strands Orbits. Real downlink contacts need your approval here. Ctrl-D to quit.", file=out)
@@ -100,6 +109,8 @@ def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
             print(file=out)
             return 0
         if line:
+            if ctx.gateway is not None:
+                ctx.gateway.new_session()
             agent(line)
 
 
@@ -183,6 +194,32 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
     return 0
 
 
+_LAMBDA_ARN = re.compile(r"^arn:aws[a-z-]*:lambda:[a-z0-9-]+:\d{12}:function:[\w.-]{1,64}(:[\w$.-]+)?$")
+
+
+def _cmd_greenlight(args: argparse.Namespace, out: Any) -> int:
+    import zipfile
+
+    if args.greenlight_command == "target-config":
+        from .gateway_lambda import TOOL_SCHEMA
+
+        if not _LAMBDA_ARN.match(args.lambda_arn):
+            raise DirectorError("--lambda-arn must be a Lambda function ARN")
+        config = {"mcp": {"lambda": {"lambdaArn": args.lambda_arn, "toolSchema": {"inlinePayload": TOOL_SCHEMA}}}}
+        print(json.dumps(config, indent=2), file=out)
+        return 0
+
+    target = Path(args.out)
+    if target.exists():
+        raise DirectorError(f"{target} already exists; choose another name")
+    here = Path(__file__).parent
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name in ("gateway_lambda.py", "grants.py"):
+            bundle.write(here / name, name)
+    print(f"Wrote {target} (handler: gateway_lambda.handler). Nothing was uploaded or deployed.", file=out)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     handlers = {
@@ -191,6 +228,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "init-director": _cmd_init,
         "setup": _cmd_setup,
         "features": _cmd_features,
+        "greenlight": _cmd_greenlight,
     }
     try:
         if args.command in {"chat", "plan"}:

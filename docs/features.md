@@ -17,7 +17,7 @@ strands-orbits setup         # choose what to turn on (asks one question per fea
 | Highway buffers | off | free (calls the public Overpass service) | `geo` |
 | AWS access | on | free (your credentials, creates nothing) | `aws` |
 | Live Ground Station tasking | off | AWS bills each reserved contact | `aws` |
-| Greenlight guard (preview) | not shipped yet | AgentCore Gateway, Lambda, CloudWatch while deployed | `aws` |
+| Greenlight guard (preview) | off | AgentCore Gateway, Lambda, DynamoDB, CloudWatch while deployed | `aws` |
 
 ## Rules
 
@@ -27,3 +27,9 @@ strands-orbits setup         # choose what to turn on (asks one question per fea
 - Environment variables always win over the file. `ORBITS_GS_LIVE=false` turns live tasking off for one run.
 - Real reservations still need the one-time code you type on the terminal.
 - Non-interactive: `strands-orbits setup --enable geo --disable basilisk --yes`.
+
+## Greenlight guard
+
+Turning it on only sets a switch. Until you deploy the Gateway yourself ([docs/greenlight-setup.md](greenlight-setup.md)),
+the agent refuses to start. It never falls back to a direct reserve. The deploy is plain AWS CLI commands plus one
+CloudFormation template, and the doc ends with the matching clean-up.
