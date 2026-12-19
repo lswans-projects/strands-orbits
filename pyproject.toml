@@ -42,6 +42,9 @@ dev = [
     "strands-agents-evals>=1.1,<2",
 ]
 
+[project.scripts]
+orbits-chat = "strands_orbits.chat:main"
+
 [project.urls]
 Homepage = "https://github.com/strands-labs/orbits"
 
@@ -86,7 +89,7 @@ strict = true
 files = ["src/strands_orbits"]
 
 [[tool.mypy.overrides]]
-module = ["Basilisk.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
+module = ["Basilisk.*", "boto3.*", "botocore.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
