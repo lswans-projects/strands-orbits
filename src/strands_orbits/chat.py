@@ -13,7 +13,8 @@ from typing import Any
 
 from strands import Agent
 
-from .groundstation import ContactTasker, ground_station_tool
+from .gateway_client import select_tool
+from .groundstation import ContactTasker
 
 # GeoNeMo tools the chat may use. All are reads; nothing here can write or start a job.
 GEONEMO_READ_TOOLS = ["catalog_search", "catalog_get_record", "collection_layers_list", "collection_layer_read"]
@@ -46,7 +47,7 @@ def build_agent(
 ) -> Agent:
     """The chat agent: the Ground Station tool, plus read-only GeoNeMo tools when an MCP URL is given."""
 
-    tools: list[Any] = [ground_station_tool(tasker)]
+    tools: list[Any] = [select_tool(tasker)[0]]
     if geonemo_mcp_url:
         from strands.tools.mcp import MCPClient
 

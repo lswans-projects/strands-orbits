@@ -1,6 +1,8 @@
 # Greenlight and AgentCore Gateway for contact reservations (design)
 
-Status: design only. Nothing here is built or deployed. AWS Greenlight is in preview.
+Status: built and unit tested; not run against a live Gateway. AWS Greenlight is in preview. To deploy, follow
+[greenlight-setup.md](greenlight-setup.md). The rules Greenlight learns from are in
+[greenlight/contact-procedure.md](greenlight/contact-procedure.md).
 
 ## Goal
 

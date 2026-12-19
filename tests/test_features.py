@@ -37,7 +37,7 @@ class FeatureFileTest(unittest.TestCase):
             path.write_text("enabled = [\n", encoding="utf-8")
             self.assertEqual(features.load_enabled(path), {"basilisk", "aws"})
             path.write_text('enabled = ["nope", "greenlight", 5, "geo"]\n', encoding="utf-8")
-            self.assertEqual(features.load_enabled(path), {"geo"})
+            self.assertEqual(features.load_enabled(path), {"geo", "greenlight"})
 
     def test_config_dir_override(self) -> None:
         self.assertEqual(features.config_path({"ORBITS_CONFIG_DIR": "/x/y"}), Path("/x/y/features.toml"))
@@ -49,8 +49,12 @@ class DependencyTest(unittest.TestCase):
         self.assertEqual(features.resolve({"ground_station"}), {"ground_station", "aws"})
 
     def test_a_feature_that_is_not_shipped_cannot_be_turned_on(self) -> None:
-        with self.assertRaises(features.FeatureError):
-            features.resolve({"greenlight"})
+        planned = features.Feature(id="later", title="Later", summary="", cost="free", available=False)
+        with mock.patch.dict(features._BY_ID, {"later": planned}), self.assertRaises(features.FeatureError):
+            features.resolve({"later"})
+
+    def test_greenlight_pulls_in_ground_station_and_aws(self) -> None:
+        self.assertEqual(features.resolve({"greenlight"}), {"greenlight", "ground_station", "aws"})
 
     def test_unknown_feature_names_the_choices(self) -> None:
         with self.assertRaises(features.FeatureError) as caught:
@@ -137,7 +141,6 @@ class SetupCommandTest(unittest.TestCase):
         self.assertEqual(code, 0)
         for feature in features.FEATURES:
             self.assertIn(feature.id, text)
-        self.assertIn("planned", text)
 
 
 if __name__ == "__main__":

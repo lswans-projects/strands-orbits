@@ -24,7 +24,8 @@ from strands import Agent
 
 from .chat import GEONEMO_READ_TOOLS, SYSTEM_PROMPT
 from .errors import OrbitsError
-from .groundstation import ContactTasker, GroundStationSettings, ground_station_tool
+from .gateway_client import select_tool
+from .groundstation import ContactTasker, GroundStationSettings
 
 MAX_DIRECTOR_BYTES = 256 * 1024
 MAX_EXTRA_TOOLS = 20
@@ -76,6 +77,7 @@ class DirectorContext:
     geonemo_mcp: Any | None
     model: Any
     base_prompt: str = SYSTEM_PROMPT
+    gateway: Any = None  # set when the Greenlight guard is on; the CLI starts a new policy session per task
 
     def default_tools(self) -> list[Any]:
         tools = [self.ground_station_tool]
@@ -164,4 +166,5 @@ def make_context(
             headers={"Authorization": f"Bearer {settings.geonemo_token}"},
             tool_filters={"allowed": list(GEONEMO_READ_TOOLS)},
         )
-    return DirectorContext(settings, tasker, ground_station_tool(tasker), mcp, model)
+    tool_for_agent, gateway = select_tool(tasker)
+    return DirectorContext(settings, tasker, tool_for_agent, mcp, model, gateway=gateway)
