@@ -32,7 +32,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="strands-orbits", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")
     chat = sub.add_parser("chat", help="talk to Strands Orbits (one message with --msg, or interactive)")
     chat.add_argument("--launch-director", metavar="FILE", help="a launch director .py file (trusted code)")
     chat.add_argument("--msg", metavar="TEXT", help="send one message, print the answer, exit")
@@ -224,8 +224,31 @@ def _cmd_greenlight(args: argparse.Namespace, out: Any) -> int:
     return 0
 
 
+def _first_run(out: Any) -> bool:
+    """Offer the feature wizard once, on a person's first command. Never in scripts, pipes or CI."""
+    if features.has_saved_choice() or os.environ.get("ORBITS_NO_PROMPT"):
+        return False
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return False
+    print("Welcome to Strands Orbits. Pick the features you want. Press Enter to keep the default.\n", file=out)
+    try:
+        _cmd_setup(argparse.Namespace(enable=[], disable=[], yes=False), out)
+    except (EOFError, KeyboardInterrupt):
+        print("\nSetup skipped. Run strands-orbits setup any time.", file=out)
+        return False
+    print(file=out)
+    return True
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command is None:  # a bare `strands-orbits`
+        if not _first_run(sys.stdout):
+            parser.print_help()
+        return 0
+    if args.command != "setup" and not getattr(args, "json", False):
+        _first_run(sys.stdout)
     handlers = {
         "chat": _cmd_chat,
         "plan": _cmd_plan,

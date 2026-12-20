@@ -19,6 +19,15 @@ strands-orbits setup         # choose what to turn on (asks one question per fea
 | Live Ground Station tasking | off | AWS bills each reserved contact | `aws` |
 | Greenlight guard (preview) | off | AgentCore Gateway, Lambda, DynamoDB, CloudWatch while deployed | `aws` |
 
+## The first-run wizard
+
+`pip install` cannot ask questions, so the choice happens the first time you run any command in a terminal.
+Type `strands-orbits` and answer one yes/no question per feature. Press Enter to keep the default.
+
+- It asks once. Your answers are saved, and `strands-orbits setup` changes them later.
+- It never asks in scripts, pipes or CI, or for `--json` output. Set `ORBITS_NO_PROMPT=1` to switch it off.
+- Press Ctrl-D to skip it. Nothing is saved, and it asks again next time.
+
 ## Rules
 
 - `setup` writes one small file (`~/.config/strands-orbits/features.toml`, or `$ORBITS_CONFIG_DIR`). It installs nothing and calls no cloud API. It prints the `pip install` line for any missing extra.

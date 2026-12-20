@@ -143,5 +143,70 @@ class SetupCommandTest(unittest.TestCase):
             self.assertIn(feature.id, text)
 
 
+class FirstRunTest(unittest.TestCase):
+    """The wizard appears once, in a real terminal, and never in scripts."""
+
+    def run_main(
+        self, argv: list[str], *, tty: bool, saved: bool = False, answers: list[str] | None = None, **env: str
+    ):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            if saved:
+                features.save_enabled(set(), Path(folder) / "features.toml")
+            stdin, stdout = mock.MagicMock(), mock.MagicMock()
+            stdin.isatty.return_value = tty
+            stdout.isatty.return_value = tty
+            stdout.write.side_effect = out.write
+            with (
+                mock.patch.dict("os.environ", {"ORBITS_CONFIG_DIR": folder, **env}),
+                mock.patch("sys.stdin", stdin),
+                mock.patch("sys.stdout", stdout),
+                mock.patch("builtins.input", side_effect=answers or [""] * 10) as ask,
+            ):
+                code = cli.main(argv)
+            wrote = (Path(folder) / "features.toml").exists()
+        return code, out.getvalue(), ask.call_count, wrote
+
+    def test_a_first_command_in_a_terminal_runs_the_wizard_and_saves(self) -> None:
+        code, text, asked, wrote = self.run_main(["features"], tty=True)
+        self.assertEqual(code, 0)
+        self.assertIn("Welcome to Strands Orbits", text)
+        self.assertGreater(asked, 0)
+        self.assertTrue(wrote)
+
+    def test_it_does_not_ask_twice(self) -> None:
+        _c, text, asked, _w = self.run_main(["features"], tty=True, saved=True)
+        self.assertEqual(asked, 0)
+        self.assertNotIn("Welcome", text)
+
+    def test_scripts_and_pipes_are_never_asked(self) -> None:
+        _c, text, asked, wrote = self.run_main(["features"], tty=False)
+        self.assertEqual(asked, 0)
+        self.assertFalse(wrote)
+        self.assertNotIn("Welcome", text)
+
+    def test_the_prompt_can_be_switched_off(self) -> None:
+        _c, _t, asked, _w = self.run_main(["features"], tty=True, ORBITS_NO_PROMPT="1")
+        self.assertEqual(asked, 0)
+
+    def test_json_output_is_never_mixed_with_the_wizard(self) -> None:
+        _c, text, asked, _w = self.run_main(["features", "--json"], tty=True)
+        self.assertEqual(asked, 0)
+        self.assertNotIn("Welcome", text)
+
+    def test_ctrl_d_skips_the_wizard_without_saving_and_the_command_still_runs(self) -> None:
+        code, text, _a, wrote = self.run_main(["features"], tty=True, answers=[EOFError()])
+        self.assertEqual(code, 0)
+        self.assertIn("Setup skipped", text)
+        self.assertFalse(wrote)
+
+    def test_a_bare_command_runs_the_wizard_in_a_terminal_and_shows_help_otherwise(self) -> None:
+        _c, text, asked, _w = self.run_main([], tty=True)
+        self.assertGreater(asked, 0)
+        _c, text, asked, _w = self.run_main([], tty=False)
+        self.assertEqual(asked, 0)
+        self.assertIn("usage:", text)
+
+
 if __name__ == "__main__":
     unittest.main()

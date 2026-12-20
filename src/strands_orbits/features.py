@@ -118,6 +118,11 @@ def config_path(env: Mapping[str, str] | None = None) -> Path:
     return Path(base) / "strands-orbits" / "features.toml"
 
 
+def has_saved_choice(path: Path | None = None) -> bool:
+    """True once the person has chosen (or skipped past) the feature wizard."""
+    return (path or config_path()).is_file()
+
+
 def default_enabled() -> set[str]:
     return {f.id for f in FEATURES if f.default_on and f.available and not f.paid}
 

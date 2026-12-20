@@ -8,7 +8,7 @@ There is no path that sends a command to a real satellite. The simulation touche
 
 ## Optional features
 
-A fresh install is free and local. Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
+A fresh install is free and local. The first command you run in a terminal asks which features you want (once). Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
 
 ## Status
 
