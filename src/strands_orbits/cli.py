@@ -61,6 +61,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _settings() -> GroundStationSettings:
+    if os.environ.get("ORBITS_GS_LIVE", "").strip().lower() not in {"1", "true", "yes"}:
+        raise OrbitsError(
+            "live Ground Station tasking is off. Turn it on with: strands-orbits setup --enable ground_station"
+        )
     settings = GroundStationSettings.from_env()
     if not settings.live:
         raise OrbitsError("live Ground Station tasking is off; set ORBITS_GS_LIVE=true")

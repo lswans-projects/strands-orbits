@@ -21,6 +21,7 @@ classifiers = [
 dependencies = [
     "sgp4>=2.23",
     "skyfield>=1.49",
+    "strands-agents>=1.0,<2",
     "strands-robots>=0.6,<2",
 ]
 
