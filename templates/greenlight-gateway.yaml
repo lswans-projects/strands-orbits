@@ -18,6 +18,11 @@ Parameters:
     Type: String
     Default: Ohio 1
     AllowedPattern: "^[A-Za-z0-9 ._-]{1,64}$"
+  AdditionalGroundStations:
+    Type: String
+    Default: ""
+    Description: Optional extra ground station names, comma separated (up to 5). Same mission profile; check it can deliver from each.
+    AllowedPattern: "^([A-Za-z0-9 ._-]{1,64}(,[A-Za-z0-9 ._-]{1,64}){0,4})?$"
   CodeBucket:
     Type: String
     Description: S3 bucket that holds the zip from `strands-orbits greenlight package`.
@@ -63,6 +68,9 @@ Rules:
         AssertDescription: Set SchedulerRoleArn when you set ReceiverInstanceId.
 
 Conditions:
+  HasExtraStations:
+    Fn::Not:
+      - Fn::Equals: [{Ref: AdditionalGroundStations}, ""]
   HasReceiver:
     Fn::Not:
       - Fn::Equals: [{Ref: ReceiverInstanceId}, ""]
@@ -211,6 +219,11 @@ Resources:
           NORAD_ID: "43013"
           GROUND_STATION:
             Ref: GroundStationName
+          GROUND_STATIONS:
+            Fn::If:
+              - HasExtraStations
+              - Fn::Sub: "${GroundStationName},${AdditionalGroundStations}"
+              - Ref: GroundStationName
           MAX_CONTACT_SECONDS:
             Ref: MaxContactSeconds
           MAX_PENDING_CONTACTS:

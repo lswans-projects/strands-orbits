@@ -52,6 +52,7 @@ _STATION = re.compile(r"^[A-Za-z0-9 ._-]{1,64}$")
 _CONTACT_ID = re.compile(r"^[0-9a-f-]{36}$")
 _ALLOWED_CONFIG_TYPES = {"antenna-downlink", "antenna-downlink-demod-decode", "dataflow-endpoint", "s3-recording"}
 EARTH_RADIUS_KM = 6371.0088
+MAX_STATIONS = 6
 
 
 class GroundStationError(OrbitsError):
@@ -66,6 +67,7 @@ class GroundStationSettings:
     mission_profile_arn: str
     region: str = "us-east-2"
     ground_station: str = "Ohio 1"
+    extra_stations: tuple[str, ...] = ()  # more stations to plan across; same mission profile and satellite
     norad_id: int = 43013
     allowed_norad_ids: tuple[int, ...] = PUBLIC_BROADCAST_NORAD_IDS
     receiver_instance_id: str = ""
@@ -93,6 +95,11 @@ class GroundStationSettings:
             raise ConfigError("mission_profile_arn must be an AWS Ground Station mission profile ARN")
         if not _STATION.match(self.ground_station):
             raise ConfigError("ground_station has unexpected characters")
+        for extra in self.extra_stations:
+            if not _STATION.match(extra):
+                raise ConfigError("an extra ground station name has unexpected characters")
+        if len(self.stations) > MAX_STATIONS:
+            raise ConfigError(f"at most {MAX_STATIONS} ground stations")
         if self.norad_id not in self.allowed_norad_ids:
             raise ConfigError(f"NORAD {self.norad_id} is not an allowed public-broadcast satellite")
         if not set(self.allowed_norad_ids) <= set(PUBLIC_BROADCAST_NORAD_IDS):
@@ -123,6 +130,14 @@ class GroundStationSettings:
         if not 1 <= self.max_pending_contacts <= 20:
             raise ConfigError("max_pending_contacts must be between 1 and 20")
 
+    @property
+    def stations(self) -> tuple[str, ...]:
+        """The primary station first, then the extras, without repeats."""
+        seen: dict[str, None] = {self.ground_station: None}
+        for extra in self.extra_stations:
+            seen.setdefault(extra, None)
+        return tuple(seen)
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GroundStationSettings:
         source = os.environ if env is None else env
@@ -134,6 +149,7 @@ class GroundStationSettings:
             mission_profile_arn=text("ORBITS_GS_MISSION_PROFILE_ARN"),
             region=text("ORBITS_GS_REGION", "us-east-2"),
             ground_station=text("ORBITS_GS_STATION", "Ohio 1"),
+            extra_stations=tuple(n.strip() for n in text("ORBITS_GS_EXTRA_STATIONS").split(",") if n.strip()),
             norad_id=int(_number(source, "ORBITS_GS_NORAD_ID", 43013)),
             receiver_instance_id=text("ORBITS_GS_RECEIVER_INSTANCE_ID"),
             scheduler_role_arn=text("ORBITS_GS_SCHEDULER_ROLE_ARN"),
@@ -311,8 +327,10 @@ class ContactPlanner:
     ) -> None:
         self.settings, self.clients, self.sim = settings, clients, sim
         self.satellite, self.satellite_arn, self.minimum_seconds = satellite, satellite_arn, minimum_seconds
+        self.skipped: dict[str, str] = {}  # station -> why it was left out of the last plan
 
-    def available_windows(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    def available_windows(self, start: datetime, end: datetime, station: str | None = None) -> list[dict[str, Any]]:
+        station = station or self.settings.ground_station
         windows: list[dict[str, Any]] = []
         token: str | None = None
         while True:
@@ -320,7 +338,7 @@ class ContactPlanner:
                 "statusList": ["AVAILABLE"],
                 "missionProfileArn": self.settings.mission_profile_arn,
                 "satelliteArn": self.satellite_arn,
-                "groundStation": self.settings.ground_station,
+                "groundStation": station,
                 "startTime": start,
                 "endTime": end,
                 "maxResults": 100,
@@ -347,20 +365,38 @@ class ContactPlanner:
         begin = _utc(start) if start else datetime.now(UTC)
         points = region.sample_points()
         found: list[ContactCandidate] = []
-        for item in self.available_windows(begin, begin + timedelta(hours=hours)):
-            window_start, window_end = _utc(item["startTime"]), _utc(item["endTime"])
+        self.skipped = {}
+        stations = self.settings.stations
+        for station in stations:
             try:
-                trimmed = trim_window(window_start, window_end, self.settings.max_contact_seconds, self.minimum_seconds)
-            except GroundStationError:
+                windows = self.available_windows(begin, begin + timedelta(hours=hours), station)
+            except Exception as exc:
+                if len(stations) == 1:
+                    raise
+                self.skipped[station] = type(exc).__name__  # one unreachable station must not hide the others
                 continue
-            candidate = self._score(item, trimmed, points)
-            if candidate.coverage_fraction >= min_coverage:
-                found.append(candidate)
+            for item in windows:
+                window_start, window_end = _utc(item["startTime"]), _utc(item["endTime"])
+                try:
+                    trimmed = trim_window(
+                        window_start, window_end, self.settings.max_contact_seconds, self.minimum_seconds
+                    )
+                except GroundStationError:
+                    continue
+                candidate = self._score(item, trimmed, points, station)
+                if candidate.coverage_fraction >= min_coverage:
+                    found.append(candidate)
+        if len(self.skipped) == len(stations):
+            raise GroundStationError("no ground station could be queried: " + ", ".join(sorted(self.skipped.values())))
         found.sort(key=lambda c: (-c.coverage_fraction, c.closest_approach_km, c.start))
         return found[:limit]
 
     def _score(
-        self, item: Mapping[str, Any], window: tuple[datetime, datetime], points: Sequence[tuple[float, float]]
+        self,
+        item: Mapping[str, Any],
+        window: tuple[datetime, datetime],
+        points: Sequence[tuple[float, float]],
+        station: str,
     ) -> ContactCandidate:
         start, end = window
         covered = [False] * len(points)
@@ -378,11 +414,11 @@ class ContactPlanner:
                 closest = min(closest, distance)
                 if distance <= self.settings.swath_half_width_km:
                     covered[number] = True
-        key = f"{self.settings.ground_station}|{start.isoformat()}|{end.isoformat()}|{self.satellite_arn}"
+        key = f"{station}|{start.isoformat()}|{end.isoformat()}|{self.satellite_arn}"
         elevation = item.get("maximumElevation") or {}
         return ContactCandidate(
             candidate_id="cand-" + hashlib.sha256(key.encode()).hexdigest()[:12],
-            ground_station=self.settings.ground_station,
+            ground_station=station,
             start=start,
             end=end,
             max_elevation_deg=float(elevation.get("value", 0.0)),
@@ -485,6 +521,7 @@ class ContactTasker:
             "uplink": False,
             "satellite_norad_id": self.settings.norad_id,
             "ground_station": self.settings.ground_station,
+            "ground_stations": list(self.settings.stations),
             "max_contact_seconds": self.settings.max_contact_seconds,
             "max_pending_contacts": self.settings.max_pending_contacts,
             "approval": "a person at the local terminal must type a one-time code; the model cannot answer it",
@@ -503,17 +540,21 @@ class ContactTasker:
         return found
 
     def _pending(self) -> int:
+        """Pending contacts across every allowed station, so the cap cannot be dodged by switching station."""
         now = self.now()
-        page = self.clients.groundstation.list_contacts(
-            statusList=["SCHEDULING", "SCHEDULED", "PASS", "PREPASS"],
-            missionProfileArn=self.settings.mission_profile_arn,
-            satelliteArn=self.planner.satellite_arn,
-            groundStation=self.settings.ground_station,
-            startTime=now - timedelta(hours=1),
-            endTime=now + timedelta(days=14),
-            maxResults=100,
-        )
-        return len(page.get("contactList", []))
+        total = 0
+        for station in self.settings.stations:
+            page = self.clients.groundstation.list_contacts(
+                statusList=["SCHEDULING", "SCHEDULED", "PASS", "PREPASS"],
+                missionProfileArn=self.settings.mission_profile_arn,
+                satelliteArn=self.planner.satellite_arn,
+                groundStation=station,
+                startTime=now - timedelta(hours=1),
+                endTime=now + timedelta(days=14),
+                maxResults=100,
+            )
+            total += len(page.get("contactList", []))
+        return total
 
     def _schedule_times(self, candidate: ContactCandidate, profile: Mapping[str, Any]) -> tuple[datetime, datetime]:
         pre = int(profile.get("contactPrePassDurationSeconds", 240))
@@ -587,7 +628,7 @@ class ContactTasker:
         still = [
             w
             for w in self.planner.available_windows(
-                candidate.start - timedelta(minutes=1), candidate.end + timedelta(minutes=1)
+                candidate.start - timedelta(minutes=1), candidate.end + timedelta(minutes=1), candidate.ground_station
             )
             if _utc(w["startTime"]) <= candidate.start and _utc(w["endTime"]) >= candidate.end
         ]
@@ -616,12 +657,18 @@ class ContactTasker:
         digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
         code = digest[:6]
         minutes = (candidate.end - candidate.start).total_seconds() / 60
+        elsewhere = (
+            f"\nNOT the primary station ({self.settings.ground_station}). Data is delivered by the same mission "
+            f"profile; make sure it can deliver from {candidate.ground_station}."
+            if candidate.ground_station != self.settings.ground_station
+            else ""
+        )
         summary = (
             f"Reserve a real AWS Ground Station contact (downlink only, NOAA-20 / JPSS-1).\n"
             f"Station {candidate.ground_station}, {candidate.start:%Y-%m-%d %H:%M}Z to {candidate.end:%H:%M}Z "
             f"({minutes:.1f} min), max elevation {candidate.max_elevation_deg:.0f} deg.\n"
             f"Estimated region coverage {candidate.coverage_fraction:.0%} (model estimate).\n"
-            f"This is billed by AWS Ground Station per contact minute; check current pricing.\n"
+            f"This is billed by AWS Ground Station per contact minute; check current pricing.{elsewhere}\n"
             f"{self._receiver_summary()}{rule_note}\nRequested by: {requested_by}. Request digest {digest[:16]}."
         )
         return _Review(candidate, profile, digest, code, summary, start_receiver, stop_receiver)
@@ -883,7 +930,10 @@ def ground_station_tool(tasker: ContactTasker, identity: IdentityService | None 
             found = tasker.plan(
                 Region.from_json(region_json), hours=float(hours_ahead), min_coverage=float(min_coverage)
             )
-            return {"candidates": [c.as_dict() for c in found], "count": len(found)}
+            result: dict[str, Any] = {"candidates": [c.as_dict() for c in found], "count": len(found)}
+            if tasker.planner.skipped:
+                result["stations_not_queried"] = dict(tasker.planner.skipped)
+            return result
         if action == "reserve":
             requested_by = "agent"
             if identity is not None:

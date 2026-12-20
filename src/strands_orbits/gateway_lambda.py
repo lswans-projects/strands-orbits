@@ -123,6 +123,10 @@ class Tools:
         self.satellite_arn = _env("SATELLITE_ARN")
         self.norad_id = int(_env("NORAD_ID", "43013"))
         self.station = _env("GROUND_STATION", "Ohio 1")
+        listed = [n.strip() for n in _env("GROUND_STATIONS").split(",") if n.strip()]
+        self.stations = tuple(dict.fromkeys([self.station, *listed]))  # the primary first, no repeats
+        if len(self.stations) > 6 or not all(_STATION.match(n) for n in self.stations):
+            raise Refused("the ground station list is not valid")
         self.max_seconds = int(_env("MAX_CONTACT_SECONDS", "900"))
         self.max_pending = int(_env("MAX_PENDING_CONTACTS", "3"))
         self.receiver = _env("RECEIVER_INSTANCE_ID")
@@ -138,7 +142,7 @@ class Tools:
     # ---------------------------------------------------------------------------------------- inputs
     def _window(self, args: Mapping[str, Any]) -> tuple[str, str, str, datetime, datetime]:
         station = str(args.get("ground_station", ""))
-        if station != self.station or not _STATION.match(station):
+        if station not in self.stations:
             raise Refused("unknown ground station")
         try:
             start_text, end_text = str(args.get("start", "")), str(args.get("end", ""))
@@ -217,16 +221,19 @@ class Tools:
     # ---------------------------------------------------------------------------------------- helpers
     def _pending(self) -> int:
         now = self.now()
-        page = self.gs.list_contacts(
-            statusList=["SCHEDULING", "SCHEDULED", "PASS", "PREPASS"],
-            missionProfileArn=self.profile_arn,
-            satelliteArn=self.satellite_arn,
-            groundStation=self.station,
-            startTime=now - timedelta(hours=1),
-            endTime=now + timedelta(days=14),
-            maxResults=100,
-        )
-        return len(page.get("contactList", []))
+        total = 0
+        for station in self.stations:
+            page = self.gs.list_contacts(
+                statusList=["SCHEDULING", "SCHEDULED", "PASS", "PREPASS"],
+                missionProfileArn=self.profile_arn,
+                satelliteArn=self.satellite_arn,
+                groundStation=station,
+                startTime=now - timedelta(hours=1),
+                endTime=now + timedelta(days=14),
+                maxResults=100,
+            )
+            total += len(page.get("contactList", []))
+        return total
 
     def _names(self, contact_id: str) -> tuple[str, str]:
         short = contact_id.replace("-", "")[:12]

@@ -85,3 +85,20 @@ strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass
 - You still type the approval code on the terminal before any reservation.
 - The highway buffer uses OpenStreetMap data (ODbL, © OpenStreetMap contributors).
 - `strands-orbits plan --region=-84.9,38.4,-80.5,42.0` lists windows with no model and no reservation.
+
+## More than one ground station
+
+JPSS-1 sends its imagery live. A contact sees the area around the station, so the station decides what the picture shows.
+
+```
+export ORBITS_GS_EXTRA_STATIONS="Oregon 1,Stockholm 1"
+strands-orbits plan --region=-125,42,-120,47 --hours 36
+```
+
+- `plan` asks every listed station (the primary `ORBITS_GS_STATION` first, up to 6) and ranks all windows together by estimated coverage. Each candidate names its station.
+- One station that cannot be queried is skipped and listed as `stations_not_queried`. If none can be queried, `plan` fails.
+- The pending-contact cap counts all stations together.
+- Reserving at a station other than the primary shows a warning in the approval box. It uses the same mission profile and satellite as before.
+- The mission profile must be able to deliver data from each station. Your receiver and dataflow endpoint sit in one Region. Check AWS Ground Station cross-Region data delivery before you reserve at a station in another Region. Nothing here checks it for you, and a wrong delivery path wastes a paid pass.
+- With the Greenlight guard on, pass the same list to the Lambda with the `AdditionalGroundStations` template parameter. A grant covers one station and one window.
+- List the stations your satellite can use with `aws groundstation list-satellites`.

@@ -203,7 +203,10 @@ def guarded_ground_station_tool(tasker: ContactTasker, gateway: GatewayClient, g
                 found = tasker.plan(
                     Region.from_json(region_json), hours=float(hours_ahead), min_coverage=float(min_coverage)
                 )
-                return {"candidates": [c.as_dict() for c in found], "count": len(found)}
+                result: dict[str, Any] = {"candidates": [c.as_dict() for c in found], "count": len(found)}
+                if tasker.planner.skipped:
+                    result["stations_not_queried"] = dict(tasker.planner.skipped)
+                return result
             if action == "authorize":
                 approved = tasker.authorize(candidate_id)
                 if approved.get("status") != "approved":
