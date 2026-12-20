@@ -131,11 +131,26 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("already exists", err)
 
-    def test_chat_needs_live_mode(self) -> None:
+    def test_a_launch_director_needs_live_mode(self) -> None:
         with mock.patch.dict("os.environ", {"ORBITS_GS_LIVE": "false"}, clear=False):
-            code, _, err = self.run_main(["chat", "--msg", "hi"])
+            code, _, err = self.run_main(["chat", "--launch-director", "agent.py", "--msg", "hi"])
         self.assertEqual(code, 2)
-        self.assertIn("strands-orbits:", err)
+        self.assertIn("launch director needs live", err)
+
+    def test_without_live_mode_chat_is_a_simulation_session(self) -> None:
+        from strands import Agent
+
+        asked: list[str] = []
+        fake = Agent(model=StubModel(), tools=[], callback_handler=None)
+        with (
+            mock.patch.dict("os.environ", {"ORBITS_GS_LIVE": "false"}, clear=False),
+            mock.patch("strands_orbits.tui.session.sim_agent", return_value=fake) as built,
+            mock.patch("strands.Agent.__call__", lambda self, msg: asked.append(msg)),
+        ):
+            code, _, _ = self.run_main(["chat", "--msg", "when does it pass Ohio?"])
+        self.assertEqual(code, 0)
+        built.assert_called_once()
+        self.assertEqual(asked, ["when does it pass Ohio?"])
 
     def test_one_line_chat_loads_the_director_and_sends_the_message(self) -> None:
         asked: list[str] = []
@@ -143,6 +158,7 @@ class CommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = write(folder, "agent.py", "SYSTEM_PROMPT_EXTRA = 'Hello director.'\n")
             with (
+                mock.patch.dict("os.environ", {"ORBITS_GS_LIVE": "true"}),
                 mock.patch.object(cli, "_settings", return_value=settings()),
                 mock.patch.object(cli, "build_tasker", return_value=tasker),
                 mock.patch.object(cli, "_model", return_value=StubModel()),
@@ -158,6 +174,7 @@ class CommandTest(unittest.TestCase):
 
     def test_a_bad_director_stops_the_command_before_aws_is_touched(self) -> None:
         with (
+            mock.patch.dict("os.environ", {"ORBITS_GS_LIVE": "true"}),
             mock.patch.object(cli, "_settings", return_value=settings()),
             mock.patch.object(cli, "build_tasker") as build,
         ):

@@ -580,11 +580,12 @@ class ChatTest(unittest.TestCase):
         self.assertIn("no way to command a satellite", SYSTEM_PROMPT)
         self.assertEqual(agent.tool.orbits_ground_station(action="describe")["status"], "success")
 
-    def test_the_chat_refuses_to_start_unless_live_mode_is_on(self) -> None:
+    def test_a_launch_director_refuses_to_start_unless_live_mode_is_on(self) -> None:
         from strands_orbits.chat import main
 
-        with mock.patch.dict("os.environ", {"ORBITS_GS_MISSION_PROFILE_ARN": PROFILE_ARN, "ORBITS_GS_LIVE": "false"}):
-            self.assertEqual(main([]), 2)
+        env = {"ORBITS_GS_MISSION_PROFILE_ARN": PROFILE_ARN, "ORBITS_GS_LIVE": "false"}
+        with mock.patch.dict("os.environ", env):
+            self.assertEqual(main(["--launch-director", "agent.py", "--msg", "hi"]), 2)
 
     def test_only_read_tools_are_allowed_from_geonemo(self) -> None:
         from strands_orbits.chat import GEONEMO_READ_TOOLS

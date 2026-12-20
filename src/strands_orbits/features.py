@@ -118,6 +118,14 @@ def config_path(env: Mapping[str, str] | None = None) -> Path:
     return Path(base) / "strands-orbits" / "features.toml"
 
 
+def status_label(feature: Feature, enabled: set[str]) -> str:
+    if not feature.available:
+        return "planned"
+    if feature.always_on:
+        return "on (core)"
+    return "on" if feature.id in enabled else "off"
+
+
 def has_saved_choice(path: Path | None = None) -> bool:
     """True once the person has chosen (or skipped past) the feature wizard."""
     return (path or config_path()).is_file()

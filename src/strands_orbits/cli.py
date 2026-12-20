@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import features
+from . import __version__, features
 from .chat import _model
 from .director import TEMPLATE, DirectorError, compose_agent, load_director, make_context
 from .errors import OrbitsError
@@ -89,41 +89,52 @@ def _cmd_init(args: argparse.Namespace, out: Any) -> int:
     return 0
 
 
+def _live_on() -> bool:
+    return os.environ.get("ORBITS_GS_LIVE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
-    settings = _settings()
-    director = load_director(args.launch_director) if args.launch_director else None
-    tasker = build_tasker(settings)
+    from .tui import session as ui
+    from .tui.console import Console, SessionInfo
+
+    console = Console(out)
     model = _model()
     if args.model_id:
         from strands.models import BedrockModel
 
         model = BedrockModel(model_id=args.model_id)
-    ctx = make_context(settings, tasker, model=model, geonemo_mcp_url=os.environ.get("ORBITS_GS_GEONEMO_MCP_URL", ""))
-    agent = compose_agent(director, ctx)
-    if args.msg:
+    model_name = args.model_id or os.environ.get("ORBITS_MODEL_ID", "").strip() or "Strands default"
+    new_task = None
+    if _live_on():
+        settings = _settings()
+        director = load_director(args.launch_director) if args.launch_director else None
+        tasker = build_tasker(settings)
+        ctx = make_context(
+            settings, tasker, model=model, geonemo_mcp_url=os.environ.get("ORBITS_GS_GEONEMO_MCP_URL", "")
+        )
+        agent = compose_agent(director, ctx)
         if ctx.gateway is not None:
-            ctx.gateway.new_session()
-        agent(args.msg)
-        return 0
-    print("Strands Orbits. Real downlink contacts need your approval here. Ctrl-D to quit.", file=out)
-    while True:
-        try:
-            line = input("\nyou> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print(file=out)
-            return 0
-        if line:
-            if ctx.gateway is not None:
-                ctx.gateway.new_session()
-            agent(line)
-
-
-def _status(feature: features.Feature, enabled: set[str]) -> str:
-    if not feature.available:
-        return "planned"
-    if feature.always_on:
-        return "on (core)"
-    return "on" if feature.id in enabled else "off"
+            new_task = ctx.gateway.new_session
+        info = SessionInfo(
+            __version__,
+            "live Ground Station",
+            settings.stations,
+            settings.region,
+            guard=ctx.gateway is not None,
+            model=model_name,
+        )
+    else:
+        if args.launch_director:
+            raise OrbitsError(
+                "a launch director needs live Ground Station tasking. Turn it on with: "
+                "strands-orbits setup --enable ground_station"
+            )
+        agent = ui.sim_agent(model)
+        info = SessionInfo(__version__, "simulation (no AWS, no reservations)", model=model_name)
+    ui.attach(agent, console)
+    if args.msg:
+        return ui.run_once(agent, console, args.msg, new_task)
+    return ui.run(agent, console, info, new_task=new_task)
 
 
 def _cmd_features(args: argparse.Namespace, out: Any) -> int:
@@ -132,7 +143,7 @@ def _cmd_features(args: argparse.Namespace, out: Any) -> int:
         rows = [
             {
                 "id": f.id,
-                "status": _status(f, enabled),
+                "status": features.status_label(f, enabled),
                 "cost": f.cost,
                 "missing_packages": features.missing_packages(f),
                 "extra": f.extra,
@@ -143,7 +154,7 @@ def _cmd_features(args: argparse.Namespace, out: Any) -> int:
         return 0
     for f in features.FEATURES:
         note = f" (install: pip install 'strands-orbits[{f.extra}]')" if features.missing_packages(f) else ""
-        print(f"{f.id:<15} {_status(f, enabled):<10} cost: {f.cost}{note}", file=out)
+        print(f"{f.id:<15} {features.status_label(f, enabled):<10} cost: {f.cost}{note}", file=out)
     print(f"\nChoices are stored in {features.config_path()}. Change them with: strands-orbits setup", file=out)
     return 0
 
@@ -243,11 +254,13 @@ def _first_run(out: Any) -> bool:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.command is None:  # a bare `strands-orbits`
-        if not _first_run(sys.stdout):
+    if args.command is None:  # a bare `strands-orbits`: the wizard once, then the interactive session
+        _first_run(sys.stdout)
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
             parser.print_help()
-        return 0
-    if args.command != "setup" and not getattr(args, "json", False):
+            return 0
+        args = argparse.Namespace(command="chat", launch_director=None, msg=None, model_id=None)
+    elif args.command != "setup" and not getattr(args, "json", False):
         _first_run(sys.stdout)
     handlers = {
         "chat": _cmd_chat,

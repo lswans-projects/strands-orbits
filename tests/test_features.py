@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -163,6 +164,8 @@ class FirstRunTest(unittest.TestCase):
                 mock.patch("sys.stdout", stdout),
                 mock.patch("builtins.input", side_effect=answers or [""] * 10) as ask,
             ):
+                if "ORBITS_NO_PROMPT" not in env:
+                    os.environ.pop("ORBITS_NO_PROMPT", None)  # the suite switches the prompt off; these tests want it
                 code = cli.main(argv)
             wrote = (Path(folder) / "features.toml").exists()
         return code, out.getvalue(), ask.call_count, wrote
@@ -200,12 +203,16 @@ class FirstRunTest(unittest.TestCase):
         self.assertIn("Setup skipped", text)
         self.assertFalse(wrote)
 
-    def test_a_bare_command_runs_the_wizard_in_a_terminal_and_shows_help_otherwise(self) -> None:
-        _c, text, asked, _w = self.run_main([], tty=True)
-        self.assertGreater(asked, 0)
-        _c, text, asked, _w = self.run_main([], tty=False)
-        self.assertEqual(asked, 0)
-        self.assertIn("usage:", text)
+    def test_a_bare_command_runs_the_wizard_then_the_session_in_a_terminal_and_shows_help_otherwise(self) -> None:
+        with mock.patch.object(cli, "_cmd_chat", return_value=0) as chat:
+            _c, _text, asked, _w = self.run_main([], tty=True)
+            self.assertGreater(asked, 0)
+            chat.assert_called_once()
+        with mock.patch.object(cli, "_cmd_chat", return_value=0) as chat:
+            _c, text, asked, _w = self.run_main([], tty=False)
+            self.assertEqual(asked, 0)
+            chat.assert_not_called()
+            self.assertIn("usage:", text)
 
 
 if __name__ == "__main__":
