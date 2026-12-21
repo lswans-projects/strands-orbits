@@ -188,10 +188,13 @@ def install_hint(features: set[str]) -> str:
 
 
 def apply_environment(env: dict[str, str] | None = None, path: Path | None = None) -> set[str]:
-    """Set the defaults of every enabled feature. Variables already set always win."""
+    """Set the defaults of every enabled feature and the saved AWS settings. Variables already set always win."""
     target = os.environ if env is None else env
-    enabled = load_enabled(path)
+    enabled = load_enabled(path if path is not None else config_path(target))
     for item in enabled:
         for name, value in get(item).env:
             target.setdefault(name, value)
+    from .awssetup import apply_environment as apply_aws
+
+    apply_aws(target)
     return enabled

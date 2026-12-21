@@ -259,7 +259,7 @@ class AgentAndSkillTest(unittest.TestCase):
         for phase in ("preflight", "capture", "settle"):
             self.assertIn(phase, text)
         self.assertIn("Never call `start_processing` unless the plan says `auto_process` is true", text)
-        self.assertEqual(monitor_agent.skill_names(), ["monitor_downlink"])
+        self.assertEqual(monitor_agent.skill_names(), ["monitor_downlink", "setup"])
 
     def test_the_agent_may_start_processing_only_with_permission(self) -> None:
         self.assertNotIn("start_processing", monitor_agent.allowed_orchestration(plan()))
@@ -307,7 +307,9 @@ class CliTest(unittest.TestCase):
 
     def test_skill_commands(self) -> None:
         code, text = self.run_main(["skill", "list"])
-        self.assertEqual((code, text.strip()), (0, "monitor_downlink"))
+        self.assertEqual(code, 0)
+        self.assertIn("monitor_downlink", text)
+        self.assertIn("setup", text)
         self.assertIn("name: monitor_downlink", self.run_main(["skill", "show", "monitor_downlink"])[1])
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(self.run_main(["skill", "install", "monitor_downlink", "--to", folder])[0], 0)

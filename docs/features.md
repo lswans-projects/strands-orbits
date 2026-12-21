@@ -19,6 +19,20 @@ strands-orbits setup         # choose what to turn on (asks one question per fea
 | Live Ground Station tasking | off | AWS bills each reserved contact | `aws` |
 | Greenlight guard (preview) | off | AgentCore Gateway, Lambda, DynamoDB, CloudWatch while deployed | `aws` |
 
+## Set up AWS once
+
+`strands-orbits setup` asks for your AWS profile and checks it with STS. It then saves the Region, mission
+profile, receiver and any Greenlight settings. Nothing is exported, and no credential is saved.
+
+- Settings: `~/.config/strands-orbits/aws.toml` (mode 0600). Feature choices: `features.toml` beside it.
+- Live Ground Station tasking stays off until that profile works and a mission profile is set. A command that
+  needs it stops with `Run: strands-orbits setup` instead of an AWS error.
+- Simulation and the other free features need no AWS profile.
+- Variables you set in your shell win over the saved settings. Use `ORBITS_CONFIG_DIR` to keep a separate set.
+- Scripted setup: `strands-orbits setup --enable ground_station --yes --aws-profile NAME --mission-profile-arn ARN`.
+  Without a working profile this returns 2 and leaves live tasking off.
+- An agent can follow the bundled `setup` skill: `strands-orbits skill show setup`.
+
 ## The first-run wizard
 
 `pip install` cannot ask questions, so the choice happens the first time you run any command in a terminal.
@@ -30,7 +44,7 @@ Type `strands-orbits` and answer one yes/no question per feature. Press Enter to
 
 ## Rules
 
-- `setup` writes one small file (`~/.config/strands-orbits/features.toml`, or `$ORBITS_CONFIG_DIR`). It installs nothing and calls no cloud API. It prints the `pip install` line for any missing extra.
+- `setup` writes the feature choices (`features.toml`) and, for live tasking, `aws.toml` beside it. It installs nothing and creates no cloud resource. It does call AWS to check the profile and, if you ask, list your mission profiles. It prints the `pip install` line for any missing extra.
 - Turning a feature on sets a switch only. Anything that deploys cloud resources is a separate command you run on purpose, and it is documented next to its cost.
 - A feature that needs another one turns it on and tells you.
 - Environment variables always win over the file. `ORBITS_GS_LIVE=false` turns live tasking off for one run.

@@ -50,6 +50,18 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--enable", action="append", default=[], metavar="FEATURE")
     setup.add_argument("--disable", action="append", default=[], metavar="FEATURE")
     setup.add_argument("--yes", action="store_true", help="do not ask; apply --enable and --disable only")
+    setup.add_argument("--aws-profile", metavar="PROFILE", help="AWS CLI profile the live features use")
+    setup.add_argument("--region", metavar="REGION", help="AWS Region (default: us-east-2)")
+    setup.add_argument("--mission-profile-arn", metavar="ARN", help="Ground Station mission profile")
+    setup.add_argument("--receiver-instance-id", metavar="ID", help="receiver instance (with --scheduler-role-arn)")
+    setup.add_argument("--scheduler-role-arn", metavar="ARN", help="EventBridge Scheduler role for the receiver")
+    setup.add_argument("--scheduler-group", metavar="NAME", help="scheduler group")
+    setup.add_argument("--pipeline-rule", metavar="NAME", help="EventBridge rule for the processing pipeline")
+    setup.add_argument("--pipeline-state-machine-arn", metavar="ARN", help="Step Functions state machine")
+    setup.add_argument("--geonemo-url", metavar="URL", help="loopback GeoNeMo URL")
+    setup.add_argument("--gateway-url", metavar="URL", help="Greenlight AgentCore Gateway URL")
+    setup.add_argument("--grants-table", metavar="NAME", help="Greenlight grants table")
+    setup.add_argument("--approver-profile", metavar="PROFILE", help="profile that writes Greenlight grants")
     guard = sub.add_parser("greenlight", help="the optional Greenlight guard (builds a file; deploys nothing)")
     guard_sub = guard.add_subparsers(dest="greenlight_command", required=True)
     package = guard_sub.add_parser("package", help="write the Lambda zip for the Gateway tools")
@@ -94,6 +106,9 @@ def _settings() -> GroundStationSettings:
         raise OrbitsError(
             "live Ground Station tasking is off. Turn it on with: strands-orbits setup --enable ground_station"
         )
+    from . import awssetup
+
+    awssetup.require_ready(verify=False)
     settings = GroundStationSettings.from_env()
     if not settings.live:
         raise OrbitsError("live Ground Station tasking is off; set ORBITS_GS_LIVE=true")
@@ -193,6 +208,132 @@ def _ask(question: str, default: bool) -> bool:
     return default if not answer else answer in {"y", "yes"}
 
 
+def _ask_text(question: str, default: str = "", *, required: bool = False) -> str:
+    suffix = f" [{default}]" if default else ""
+    answer = input(f"{question}{suffix}: ").strip()
+    if not answer:
+        answer = default
+    if required and not answer:
+        return ""
+    return answer
+
+
+def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: bool, out: Any) -> tuple[bool, bool]:
+    """Set up the live AWS features. Returns (ground station ready, Greenlight ready).
+
+    Nothing is enabled until the profile works and the settings are complete. The user's shell values are used
+    as defaults and are saved so they never need to be exported again.
+    """
+    from . import awssetup
+
+    current = awssetup.from_environment()
+    want_gateway = "greenlight" in enabled
+
+    if not interactive:
+        settings = awssetup.AwsSettings(
+            profile=args.aws_profile or current.profile,
+            region=args.region or current.region,
+            mission_profile_arn=args.mission_profile_arn or current.mission_profile_arn,
+            receiver_instance_id=args.receiver_instance_id or current.receiver_instance_id,
+            scheduler_role_arn=args.scheduler_role_arn or current.scheduler_role_arn,
+            scheduler_group=args.scheduler_group or current.scheduler_group,
+            pipeline_rule=args.pipeline_rule or current.pipeline_rule,
+            pipeline_state_machine_arn=args.pipeline_state_machine_arn or current.pipeline_state_machine_arn,
+            geonemo_url=args.geonemo_url or current.geonemo_url,
+            gateway_url=args.gateway_url or current.gateway_url,
+            grants_table=args.grants_table or current.grants_table,
+            approver_profile=args.approver_profile or current.approver_profile,
+        )
+        try:
+            awssetup.check_profile(settings.profile, settings.region)
+            problems = awssetup.validate(settings)
+            if problems:
+                raise awssetup.AwsSetupError("; ".join(problems))
+        except awssetup.AwsSetupError as exc:
+            print(f"AWS setup is not complete: {exc}", file=out)
+            return False, False
+        gateway_ok = True
+        if want_gateway:
+            gateway_problems = awssetup.validate(settings, need_gateway=True)
+            if gateway_problems:
+                print("Greenlight stays off: " + "; ".join(gateway_problems), file=out)
+                gateway_ok = False
+        path = awssetup.save_settings(settings)
+        print(f"AWS settings saved to {path}.", file=out)
+        return True, gateway_ok
+
+    print("\nLive Ground Station tasking needs an AWS profile that works.", file=out)
+    known = awssetup.available_profiles()
+    if known:
+        print("  Profiles found: " + ", ".join(known[:12]), file=out)
+    profile = _ask_text("AWS profile", current.profile or os.environ.get("AWS_PROFILE", "").strip(), required=True)
+    if not profile:
+        print("  No AWS profile. Run 'aws configure sso' or 'aws configure' first.", file=out)
+        return False, False
+    region = _ask_text("AWS Region", current.region or "us-east-2", required=True)
+    try:
+        awssetup.check_profile(profile, region)
+    except awssetup.AwsSetupError as exc:
+        print(f"  {exc}", file=out)
+        print("  Live features stay off until the profile works.", file=out)
+        return False, False
+    print(f"  AWS profile '{profile}' works.", file=out)
+
+    mission = current.mission_profile_arn
+    if not mission:
+        found = awssetup.mission_profiles(profile, region)
+        if found:
+            print("  Mission profiles:", file=out)
+            for index, item in enumerate(found[:10], 1):
+                print(f"    {index}. {item['name']} ({item['id']})", file=out)
+            choice = _ask_text("  Choose a number, or paste a mission profile ARN", "1" if len(found) == 1 else "")
+            if choice.isdigit() and 1 <= int(choice) <= min(len(found), 10):
+                mission = found[int(choice) - 1]["arn"]
+            else:
+                mission = choice
+    if not mission:
+        mission = _ask_text("Mission profile ARN", "")
+    receiver = _ask_text("Receiver instance id (optional)", current.receiver_instance_id)
+    role = _ask_text("Scheduler role ARN for that receiver (optional)", current.scheduler_role_arn)
+    settings = awssetup.AwsSettings(
+        profile=profile,
+        region=region,
+        mission_profile_arn=mission,
+        receiver_instance_id=receiver,
+        scheduler_role_arn=role,
+        scheduler_group=current.scheduler_group,
+        pipeline_rule=current.pipeline_rule,
+        pipeline_state_machine_arn=current.pipeline_state_machine_arn,
+        geonemo_url=current.geonemo_url,
+        gateway_url=current.gateway_url,
+        grants_table=current.grants_table,
+        approver_profile=current.approver_profile or profile,
+    )
+    problems = awssetup.validate(settings)
+    if receiver and not role:
+        print("  A receiver needs a scheduler role to start and stop it. The receiver setting is left off.", file=out)
+        settings = awssetup.replace(settings, receiver_instance_id="")
+    elif role and not receiver:
+        print("  A scheduler role without a receiver is not used. The role setting is left off.", file=out)
+        settings = awssetup.replace(settings, scheduler_role_arn="")
+    problems = awssetup.validate(settings)
+    if problems:
+        print("  AWS setup is not complete: " + "; ".join(problems), file=out)
+        return False, False
+    gateway_ok = want_gateway
+    if want_gateway:
+        gateway = _ask_text("Greenlight Gateway URL", current.gateway_url)
+        table = _ask_text("Greenlight grants table", current.grants_table)
+        settings = awssetup.replace(settings, gateway_url=gateway, grants_table=table)
+        gateway_problems = awssetup.validate(settings, need_gateway=True)
+        if gateway_problems:
+            print("  Greenlight stays off: " + "; ".join(gateway_problems), file=out)
+            gateway_ok = False
+    path = awssetup.save_settings(settings)
+    print(f"  AWS settings saved to {path}.", file=out)
+    return True, gateway_ok
+
+
 def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
     enabled = features.load_enabled()
     interactive = not args.yes and not args.enable and not args.disable
@@ -226,6 +367,19 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
     resolved = features.resolve(enabled)
     for added in sorted(resolved - enabled):
         print(f"Also turning on {added}, which a chosen feature needs.", file=out)
+    ground_ready = "ground_station" not in resolved
+    gateway_ready = "greenlight" not in resolved
+    if "ground_station" in resolved or "greenlight" in resolved:
+        ground_ready, gateway_ready = _configure_aws(args, resolved, interactive, out)
+        if not ground_ready:
+            resolved.discard("greenlight")
+            resolved.discard("ground_station")
+            if not interactive:
+                features.save_enabled(resolved)
+                return 2
+        elif not gateway_ready:
+            resolved.discard("greenlight")
+    resolved = features.resolve(resolved)
     path = features.save_enabled(resolved)
     print(f"Saved to {path}.", file=out)
     hint = features.install_hint(resolved)

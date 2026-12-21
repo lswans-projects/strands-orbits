@@ -95,6 +95,9 @@ class PipelineClients:
 
 
 def aws_pipeline_clients(region: str) -> PipelineClients:
+    from .awssetup import require_profile
+
+    require_profile()  # orchestration needs a working profile
     import boto3  # lazy: the aws extra is optional
 
     return PipelineClients(

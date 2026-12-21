@@ -102,3 +102,10 @@ strands-orbits plan --region=-125,42,-120,47 --hours 36
 - The mission profile must be able to deliver data from each station. Your receiver and dataflow endpoint sit in one Region. Check AWS Ground Station cross-Region data delivery before you reserve at a station in another Region. Nothing here checks it for you, and a wrong delivery path wastes a paid pass.
 - With the Greenlight guard on, pass the same list to the Lambda with the `AdditionalGroundStations` template parameter. A grant covers one station and one window.
 - List the stations your satellite can use with `aws groundstation list-satellites`.
+
+## Saved AWS setup
+
+`strands-orbits setup` saves the AWS profile, Region, mission profile, receiver and scheduler role in
+`~/.config/strands-orbits/aws.toml` (mode 0600). No credentials are saved. Shell variables still win.
+Live tasking is blocked until that profile works and the mission profile is set. See
+[features.md](features.md) and `strands-orbits skill show setup`.

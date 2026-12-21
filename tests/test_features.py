@@ -113,15 +113,35 @@ class SetupCommandTest(unittest.TestCase):
 
     def test_choosing_ground_station_adds_aws_and_warns_about_cost(self) -> None:
         out = io.StringIO()
+        profile = "arn:aws:groundstation:us-east-2:111122223333:mission-profile/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
         with tempfile.TemporaryDirectory() as folder:
             features.save_enabled(set(), Path(folder) / "features.toml")
-            with mock.patch.dict("os.environ", {"ORBITS_CONFIG_DIR": folder}), mock.patch("sys.stdout", out):
-                code = cli.main(["setup", "--enable", "ground_station", "--yes"])
+            with (
+                mock.patch.dict("os.environ", {"ORBITS_CONFIG_DIR": folder}),
+                mock.patch(
+                    "strands_orbits.awssetup.check_profile", return_value={"Arn": "arn:aws:iam::111122223333:user/test"}
+                ),
+                mock.patch("sys.stdout", out),
+            ):
+                code = cli.main(
+                    [
+                        "setup",
+                        "--enable",
+                        "ground_station",
+                        "--yes",
+                        "--aws-profile",
+                        "test-profile",
+                        "--mission-profile-arn",
+                        profile,
+                    ]
+                )
             saved = (Path(folder) / "features.toml").read_text()
+            self.assertTrue((Path(folder) / "aws.toml").is_file())
         self.assertEqual(code, 0)
         self.assertIn('"aws", "ground_station"', saved)
         self.assertIn("Also turning on aws", out.getvalue())
         self.assertIn("can cost money", out.getvalue())
+        self.assertIn("AWS settings saved", out.getvalue())
 
     def test_turning_off_a_needed_feature_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

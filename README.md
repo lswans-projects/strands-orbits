@@ -16,7 +16,7 @@ The tools ship as three separate MCP servers: `tasking` (AWS Ground Station and 
 
 ## Optional features
 
-A fresh install is free and local. Run `strands-orbits` for an interactive session (see [docs/cli.md](docs/cli.md)). The first command you run in a terminal asks which features you want (once). Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
+A fresh install is free and local. Run `strands-orbits` for an interactive session (see [docs/cli.md](docs/cli.md)). The first command you run in a terminal asks which features you want (once). It also sets up your AWS profile and mission profile if you turn on live tasking, and saves them in `~/.config/strands-orbits/`. No more exported environment variables. Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
 
 ## Status
 

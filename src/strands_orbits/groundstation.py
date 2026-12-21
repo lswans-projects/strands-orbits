@@ -177,6 +177,9 @@ class AwsClients:
 
 
 def aws_clients(region: str) -> AwsClients:
+    from .awssetup import require_profile
+
+    require_profile(verify=False)  # build_tasker already checked that the profile works when it needs AWS
     import boto3  # lazy: the aws extra is optional
 
     session = boto3.session.Session(region_name=region)
@@ -847,7 +850,12 @@ def build_tasker(
 ) -> ContactTasker:
     """Wire the planner and tasker. Needs AWS credentials (read for planning) and a fresh public TLE."""
 
-    aws = clients or aws_clients(settings.region)
+    aws = clients
+    if aws is None:
+        from .awssetup import require_ready
+
+        require_ready()  # live tasking only starts with a complete setup and a working AWS profile
+        aws = aws_clients(settings.region)
     if tle is None:
         url = f"https://celestrak.org/NORAD/elements/gp.php?CATNR={settings.norad_id}&FORMAT=2le"
         records = (fetcher or FeedFetcher()).fetch(url).records
