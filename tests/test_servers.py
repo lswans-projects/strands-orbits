@@ -57,7 +57,7 @@ class ShapeTest(unittest.TestCase):
     def test_each_server_owns_its_own_tools(self) -> None:
         names = {n: set(tools_of(build(n))) for n in NAMES}
         self.assertTrue({"plan_passes", "reserve_pass", "order_imagery"} <= names["tasking"])
-        self.assertTrue({"geonemo_search", "export_stac_item", "highway_buffer"} <= names["geoprocessing"])
+        self.assertTrue({"geonemo_search", "export_stac_item", "geonemo_list_layers"} <= names["geoprocessing"])
         self.assertTrue(
             {"check_contact_complete", "start_processing", "schedule_monitor", "monitor_check"}
             <= names["orchestration"]
@@ -436,27 +436,6 @@ class GeoprocessingTest(unittest.TestCase):
         self.assertEqual(
             GeoNemoClient.from_env({"ORBITS_GEONEMO_URL": "http://127.0.0.1:8101"}).url, "http://127.0.0.1:8101"
         )  # type: ignore[union-attr]
-
-    def test_the_highway_buffer_runs_without_geonemo_and_can_publish(self) -> None:
-        seen: dict[str, Any] = {}
-
-        def fake_tool(**kw: Any) -> dict[str, Any]:
-            seen.update(kw)
-            return {"file": "x.geojson"}
-
-        server = build_geoprocessing_server(client=None, highway_tool=fake_tool)
-        out = run(server, "highway_buffer", west=-84.9, south=38.4, east=-80.5, north=42.0, distance_m=1000.0)
-        self.assertEqual(out["file"], "x.geojson")
-        self.assertEqual(json.loads(seen["region_json"]), [-84.9, 38.4, -80.5, 42.0])
-
-    def test_a_missing_geo_extra_is_a_helpful_answer(self) -> None:
-        def broken(**kw: Any) -> Any:
-            raise ImportError("shapely")
-
-        out = run(
-            build_geoprocessing_server(highway_tool=broken), "highway_buffer", west=0.0, south=0.0, east=1.0, north=1.0
-        )
-        self.assertEqual(out["status"], "unavailable")
 
     def test_a_response_too_large_is_refused(self) -> None:
         with mock.patch("strands_orbits.geonemo_client.MAX_RESPONSE", 5), self.assertRaises(GeoNemoError):

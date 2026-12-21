@@ -59,14 +59,6 @@ FEATURES: tuple[Feature, ...] = (
         default_on=True,
     ),
     Feature(
-        id="geo",
-        title="Highway buffers",
-        summary="Euclidean buffers around OpenStreetMap roads. Calls the public Overpass service.",
-        cost="free",
-        extra="geo",
-        module="shapely",
-    ),
-    Feature(
         id="aws",
         title="AWS access",
         summary="boto3 client code. Uses your own AWS credentials. Creates nothing by itself.",

@@ -34,33 +34,22 @@ GROUND_STATION_TOOL = "orbits_ground_station"
 TEMPLATE = '''"""My launch director for Strands Orbits.
 
 Run it:
-    strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow and buffer the main highways of Ohio by 1 km"
+    strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow"
 
 This file is trusted code and runs with your AWS credentials. The base prompt and the human approval step stay
 in force: you can add tools and instructions, you cannot make the model approve a reservation.
 """
-
-from strands_orbits.highways import highway_buffer_tool  # needs: pip install "strands-orbits[geo]"
 
 SYSTEM_PROMPT_EXTRA = """
 You are my launch director for NOAA-20 / JPSS-1 VIIRS downlinks over Ohio and the Great Lakes.
 - "Best pass" means the first candidate that plan returns: highest estimated coverage, then closest approach. Show me
   the candidate (time in UTC and in US Eastern, length, elevation, coverage) and then call reserve for it.
 - Ask for the pipeline rule to be enabled only if I said I want the data processed automatically.
-- When I ask for a highway buffer, call orbits_highway_buffer with the region you used for the pass. Default distance
-  is 1000 m. Tell me the file it wrote and keep the OpenStreetMap attribution.
+- If I ask for geospatial analysis (a buffer around highways, a join, raster math), use the GeoNeMo tools if they are
+  connected. If they are not connected, say so and ask me to connect GeoNeMo. Do not invent a result.
 - If I mention a state, use a box that covers it. Ohio is about [-84.9, 38.4, -80.5, 42.0].
 """
-
-
-def tools(ctx):
-    return [
-        highway_buffer_tool(
-            geonemo_url=ctx.settings.geonemo_url,
-            geonemo_token=ctx.settings.geonemo_token,
-        )
-    ]
-'''  # noqa: E501 - the example command is one line on purpose
+'''
 
 
 class DirectorError(OrbitsError):

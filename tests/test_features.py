@@ -29,8 +29,8 @@ class FeatureFileTest(unittest.TestCase):
     def test_round_trip_and_core_is_not_stored(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.toml"
-            features.save_enabled({"geo", "simulation"}, path)
-            self.assertEqual(features.load_enabled(path), {"geo"})
+            features.save_enabled({"ground_station", "simulation"}, path)
+            self.assertEqual(features.load_enabled(path), {"ground_station"})
 
     def test_a_broken_or_hostile_file_is_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -38,7 +38,7 @@ class FeatureFileTest(unittest.TestCase):
             path.write_text("enabled = [\n", encoding="utf-8")
             self.assertEqual(features.load_enabled(path), {"basilisk", "aws"})
             path.write_text('enabled = ["nope", "greenlight", 5, "geo"]\n', encoding="utf-8")
-            self.assertEqual(features.load_enabled(path), {"geo", "greenlight"})
+            self.assertEqual(features.load_enabled(path), {"greenlight"})
 
     def test_config_dir_override(self) -> None:
         self.assertEqual(features.config_path({"ORBITS_CONFIG_DIR": "/x/y"}), Path("/x/y/features.toml"))
@@ -63,10 +63,10 @@ class DependencyTest(unittest.TestCase):
         self.assertIn("ground_station", str(caught.exception))
 
     def test_install_hint_lists_only_missing_extras(self) -> None:
-        with mock.patch.object(features, "missing_packages", side_effect=lambda f: f.id == "geo"):
-            self.assertEqual(features.install_hint({"geo", "aws"}), "pip install 'strands-orbits[geo]'")
+        with mock.patch.object(features, "missing_packages", side_effect=lambda f: f.id == "aws"):
+            self.assertEqual(features.install_hint({"aws", "basilisk"}), "pip install 'strands-orbits[aws]'")
         with mock.patch.object(features, "missing_packages", return_value=False):
-            self.assertEqual(features.install_hint({"geo"}), "")
+            self.assertEqual(features.install_hint({"aws"}), "")
 
     def test_only_paid_features_are_marked_paid(self) -> None:
         paid = {f.id for f in features.FEATURES if f.paid}

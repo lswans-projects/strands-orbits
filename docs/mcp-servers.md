@@ -7,7 +7,7 @@ policy can allow one and not another. All three start with nothing configured: a
 | Server | Job | Needs |
 |---|---|---|
 | `tasking` | Ask for data from a satellite. AWS Ground Station passes, and third-party imagery vendors. | live tasking switched on, AWS credentials |
-| `geoprocessing` | Work with geospatial data and send it to a GeoNeMo you already run. | a GeoNeMo URL (loopback). The `geo` extra for highway buffers |
+| `geoprocessing` | Work with geospatial data and send it to a GeoNeMo you already run. | a GeoNeMo URL (loopback) |
 | `orchestration` | Move data between them, one stage per tool, and watch the downlink. | AWS credentials and the pipeline settings |
 
 GeoNeMo itself is never installed or imported. The geoprocessing server only calls its HTTP API, so you can use the rest of
@@ -64,7 +64,19 @@ Downlink only: nothing here can send a command to a satellite. Third-party vendo
 | `geonemo_search`, `geonemo_get_record`, `geonemo_list_layers` | read the catalog | read |
 | `export_stac_item` | add one pass to GeoNeMo from its STAC item (S3 in an allowed bucket, or a file in the working folder) | write, safe to repeat |
 | `export_record` | add one record: id, text, optional geometry and metadata | write, safe to repeat |
-| `highway_buffer` | Euclidean buffer of the main highways of a box (OpenStreetMap, ODbL). Needs the `geo` extra | write |
+
+### Open-ended geospatial requests
+
+This server does not run buffers, joins, raster math or other analysis. Ask a GeoNeMo agent. GeoNeMo can do this when its
+agent has the right tool or skill. A buffer is a normal Shapely operation, but GeoNeMo's stock tools are catalog, layers,
+GKB and retrieval, not a general geoprocessing tool. For a request like the one below, add a small tool family or a
+skill to GeoNeMo (see `docs/extend/mcp-tool-family.md` in the GeoNeMo checkout), then prompt its agent:
+
+> Reserve the best Ohio pass tomorrow. After the GeoTIFF is registered, create a 1 km Euclidean buffer around the
+> main highways in the pass, using OpenStreetMap data with ODbL attribution, and add it to the map.
+
+That keeps the analysis in GeoNeMo, where the data and the user's question are. strands-orbits does not ship a
+hard-coded highway tool.
 
 Settings: `ORBITS_GEONEMO_URL` (loopback only), `ORBITS_GEONEMO_TOKEN` (default `local`, the development stack accepts any),
 `ORBITS_EXPORT_BUCKETS` (comma list; `ORBITS_PIPELINE_BUCKET` is allowed too).

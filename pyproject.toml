@@ -29,9 +29,8 @@ dependencies = [
 [project.optional-dependencies]
 basilisk = ["bsk>=2.5"]
 aws = ["boto3>=1.43", "botocore[crt]"]  # crt: needed when you sign in with `aws login`
-geo = ["shapely>=2.0", "pyproj>=3.6"]
 evals = ["strands-agents-evals>=1.1,<2"]
-all = ["strands-orbits[basilisk,aws,evals,geo]"]
+all = ["strands-orbits[basilisk,aws,evals]"]
 dev = [
     "cfn-lint>=1.61",
     "hatch>=1.14",

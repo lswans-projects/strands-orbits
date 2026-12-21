@@ -14,7 +14,6 @@ strands-orbits setup         # choose what to turn on (asks one question per fea
 |---|---|---|---|
 | Simulation | on, always | free | none |
 | Basilisk simulator | on | free | `basilisk` |
-| Highway buffers | off | free (calls the public Overpass service) | `geo` |
 | AWS access | on | free (your credentials, creates nothing) | `aws` |
 | Live Ground Station tasking | off | AWS bills each reserved contact | `aws` |
 | Greenlight guard (preview) | off | AgentCore Gateway, Lambda, DynamoDB, CloudWatch while deployed | `aws` |

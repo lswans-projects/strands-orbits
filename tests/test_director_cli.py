@@ -67,13 +67,14 @@ class LoadDirectorTest(unittest.TestCase):
                 load_director(write(folder, "broken.py", "raise RuntimeError('boom')"))
             self.assertEqual(load_director(real).x, 1)  # type: ignore[attr-defined]
 
-    def test_the_template_loads_and_adds_the_highway_tool(self) -> None:
+    def test_the_template_loads_and_adds_no_extra_tools(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             module = load_director(write(folder, "agent.py", TEMPLATE))
         agent = compose_agent(module, context())
-        self.assertEqual(sorted(agent.tool_names), ["orbits_ground_station", "orbits_highway_buffer"])
+        self.assertEqual(sorted(agent.tool_names), ["orbits_ground_station"])
         self.assertIn("Director instructions", agent.system_prompt)
         self.assertIn("There is no way to command a satellite", agent.system_prompt)
+        self.assertIn("use the GeoNeMo tools", agent.system_prompt)
 
     def test_a_plain_director_adds_a_prompt_and_tools_without_dropping_the_safety_text(self) -> None:
         source = (

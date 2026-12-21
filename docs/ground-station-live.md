@@ -75,15 +75,16 @@ you ask  ->  plan (real windows, estimated coverage)  ->  you pick one  ->  rese
 ## One-line launch director
 
 ```
-pip install -e ".[geo]"
+pip install -e .
 strands-orbits init-director agent.py
-strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow and create a euclidean distance buffer around the main highways of ~1km."
+strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow"
 ```
 
 - `agent.py` is trusted code. Read it before you run it. It may define `SYSTEM_PROMPT_EXTRA`, `tools(ctx)` or `TOOLS`, and `build(ctx)`. It cannot replace `orbits_ground_station`.
 - "Best pass" is the first `plan` candidate: highest estimated coverage, then closest approach.
 - You still type the approval code on the terminal before any reservation.
-- The highway buffer uses OpenStreetMap data (ODbL, © OpenStreetMap contributors).
+- Ask for geospatial analysis in the prompt. GeoNeMo, not strands-orbits, is the place for buffers, joins and raster math. The example below is for a GeoNeMo agent that has the right tool or skill:
+  > After the pass is registered, create a 1 km Euclidean buffer around the main highways in it, using OpenStreetMap data with ODbL attribution, and add it to the map.
 - `strands-orbits plan --region=-84.9,38.4,-80.5,42.0` lists windows with no model and no reservation.
 
 ## More than one ground station

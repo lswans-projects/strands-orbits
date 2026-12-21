@@ -2,7 +2,8 @@
 
 It talks to a GeoNeMo you already run, over its HTTP API. It does not install GeoNeMo and imports none of it, so
 the rest of strands-orbits works with no GeoNeMo on the machine. Reads search the catalog. Exports add records.
-It also holds local geoprocessing that needs no GeoNeMo, such as the highway buffer (the ``geo`` extra).
+It runs no open-ended geoprocessing itself: ask a GeoNeMo agent for buffers, joins, raster math and the like, with a
+skill and tool you add to GeoNeMo if it does not already have one.
 
 Set ORBITS_GEONEMO_URL to a loopback address (an SSM port forward is fine). Until then every GeoNeMo tool answers
 "unavailable" and says what to set.
@@ -15,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +24,10 @@ from ..geonemo_client import GeoNemoClient, GeoNemoError, stac_to_record
 from ..ledger import Ledger
 from .base import READ, WRITE, make_server, safe, unavailable
 
-INSTRUCTIONS = """Geoprocessing: search GeoNeMo, export products to it, and run local geo tools.
+INSTRUCTIONS = """Geoprocessing: search GeoNeMo and export products to it.
 geonemo_* tools read the catalog and need a GeoNeMo URL; export_* tools add records and are safe to repeat.
-This server never installs or starts GeoNeMo. If a tool says unavailable, tell the person what to set."""
+This server never installs or starts GeoNeMo and runs no open-ended geoprocessing. If a tool says unavailable,
+tell the person what to set."""
 
 MAX_SOURCE_BYTES = 5_000_000
 _HINT = "No GeoNeMo is configured. Set ORBITS_GEONEMO_URL to a loopback address, for example an SSM port forward."
@@ -71,7 +72,6 @@ def build_geoprocessing_server(
     client: GeoNemoClient | None = None,
     s3_client: Any = None,
     ledger: Ledger | None = None,
-    highway_tool: Callable[..., Any] | None = None,
 ) -> Any:
     server = make_server("strands-orbits-geoprocessing", INSTRUCTIONS)
     book = ledger or Ledger()
@@ -164,39 +164,5 @@ def build_geoprocessing_server(
         response = found.ingest(collection, [record], key)
         book.append("geonemo_export", contact_id=contact_id, collection=collection, record=record_id)
         return {"status": "exported", "collection": collection, "record": record_id, "response": response}
-
-    @server.tool(annotations=WRITE)
-    @safe
-    def highway_buffer(
-        west: float,
-        south: float,
-        east: float,
-        north: float,
-        distance_m: float = 1000.0,
-        classes: str = "motorway,trunk",
-        simplify_m: float = 50.0,
-        publish: bool = False,
-    ) -> dict[str, Any]:
-        """Buffer the main highways of a box (OpenStreetMap, ODbL) by a distance in metres. Saves GeoJSON.
-
-        Needs the ``geo`` extra. With publish=true it also adds the result to GeoNeMo."""
-        try:
-            tool = highway_tool
-            if tool is None:
-                from ..highways import highway_buffer_tool
-
-                found = geonemo()
-                tool = highway_buffer_tool(
-                    geonemo_url=found.url if found else "", geonemo_token=found.token if found else "local"
-                )
-            return tool(  # type: ignore[no-any-return]
-                region_json=json.dumps([west, south, east, north]),
-                distance_m=distance_m,
-                classes=classes,
-                simplify_m=simplify_m,
-                publish=publish,
-            )
-        except ImportError:
-            return unavailable("the highway buffer needs the geo extra: install strands-orbits with the geo extra")
 
     return server
