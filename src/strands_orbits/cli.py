@@ -256,8 +256,14 @@ def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: boo
         if want_gateway:
             gateway_problems = awssetup.validate(settings, need_gateway=True)
             if gateway_problems:
-                print("Greenlight stays off: " + "; ".join(gateway_problems), file=out)
+                print("Greenlight is not ready: " + "; ".join(gateway_problems), file=out)
                 gateway_ok = False
+            else:
+                try:
+                    awssetup.verify_greenlight(settings)
+                except awssetup.AwsSetupError as exc:
+                    print(f"Greenlight is not ready: {exc}", file=out)
+                    gateway_ok = False
         path = awssetup.save_settings(settings)
         print(f"AWS settings saved to {path}.", file=out)
         return True, gateway_ok
@@ -322,12 +328,22 @@ def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: boo
         return False, False
     gateway_ok = want_gateway
     if want_gateway:
-        gateway = _ask_text("Greenlight Gateway URL", current.gateway_url)
-        table = _ask_text("Greenlight grants table", current.grants_table)
-        settings = awssetup.replace(settings, gateway_url=gateway, grants_table=table)
-        gateway_problems = awssetup.validate(settings, need_gateway=True)
-        if gateway_problems:
-            print("  Greenlight stays off: " + "; ".join(gateway_problems), file=out)
+        print(
+            "\nGreenlight needs an AgentCore Gateway with a policy engine in ENFORCE mode. "
+            "Deploy it with docs/greenlight-setup.md first.",
+            file=out,
+        )
+        if _ask("  Is that Gateway already deployed and enforcing?", False):
+            gateway = _ask_text("Greenlight Gateway URL", current.gateway_url)
+            table = _ask_text("Greenlight grants table", current.grants_table)
+            settings = awssetup.replace(settings, gateway_url=gateway, grants_table=table)
+            try:
+                awssetup.verify_greenlight(settings)
+            except awssetup.AwsSetupError as exc:
+                print(f"  {exc}", file=out)
+                gateway_ok = False
+        else:
+            print("  Greenlight is not ready. Live tasking stays off too.", file=out)
             gateway_ok = False
     path = awssetup.save_settings(settings)
     print(f"  AWS settings saved to {path}.", file=out)
@@ -369,6 +385,7 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
         print(f"Also turning on {added}, which a chosen feature needs.", file=out)
     ground_ready = "ground_station" not in resolved
     gateway_ready = "greenlight" not in resolved
+    requested_greenlight = "greenlight" in resolved
     if "ground_station" in resolved or "greenlight" in resolved:
         ground_ready, gateway_ready = _configure_aws(args, resolved, interactive, out)
         if not ground_ready:
@@ -377,8 +394,17 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
             if not interactive:
                 features.save_enabled(resolved)
                 return 2
-        elif not gateway_ready:
+        elif requested_greenlight and not gateway_ready:
+            print(
+                "Greenlight is not ready, so live Ground Station tasking stays off too. "
+                "Deploy and verify the Gateway, then run: strands-orbits setup",
+                file=out,
+            )
             resolved.discard("greenlight")
+            resolved.discard("ground_station")
+            if not interactive:
+                features.save_enabled(resolved)
+                return 2
     resolved = features.resolve(resolved)
     path = features.save_enabled(resolved)
     print(f"Saved to {path}.", file=out)

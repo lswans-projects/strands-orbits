@@ -151,6 +151,9 @@ def select_tool(tasker: ContactTasker, env: Mapping[str, str] | None = None) -> 
     guard = GuardSettings.from_env(env)
     if guard is None:
         return ground_station_tool(tasker), None
+    from .awssetup import from_environment, verify_greenlight
+
+    verify_greenlight(from_environment(env))
     gateway = GatewayClient(guard.gateway_url, tasker.settings.region)
     source = os.environ if env is None else env
     profile = source.get("ORBITS_APPROVER_PROFILE", "").strip()

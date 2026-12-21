@@ -162,6 +162,75 @@ class ProfileTest(unittest.TestCase):
         self.assertIn("mission profile", str(caught.exception))
 
 
+class GreenlightGatewayTest(unittest.TestCase):
+    def settings(self, **changes: object) -> awssetup.AwsSettings:
+        base = {
+            "profile": "p",
+            "region": "us-east-2",
+            "mission_profile_arn": PROFILE,
+            "gateway_url": "https://abc.gateway.bedrock-agentcore.us-east-2.amazonaws.com/mcp",
+            "grants_table": "orbits-grants",
+        }
+        base.update(changes)
+        return awssetup.AwsSettings(**base)  # type: ignore[arg-type]
+
+    class FakeSession:
+        def __init__(self, gateway: object = None, error: Exception | None = None) -> None:
+            self.gateway, self.error = gateway, error
+
+        def __call__(self, profile_name: str) -> object:
+            return self
+
+        def client(self, service: str, region_name: str | None = None) -> object:
+            session = self
+
+            class Client:
+                def get_gateway(self, gatewayIdentifier: str) -> object:
+                    if session.error:
+                        raise session.error
+                    return session.gateway
+
+            return Client()
+
+    def test_a_ready_gateway_with_an_enforcing_policy_engine_passes(self) -> None:
+        gateway = {"status": "READY", "policyEngineConfiguration": {"arn": "arn:x", "mode": "ENFORCE"}}
+        self.assertEqual(
+            awssetup.verify_greenlight(self.settings(), session_factory=self.FakeSession(gateway)), gateway
+        )
+
+    def test_a_gateway_that_is_not_ready_is_refused(self) -> None:
+        for gateway, word in (
+            ({"status": "CREATING"}, "CREATING"),
+            ({"status": "READY"}, "no policy engine"),
+            ({"status": "READY", "policyEngineConfiguration": {"arn": "x", "mode": "LOG_ONLY"}}, "LOG_ONLY"),
+        ):
+            with self.assertRaises(awssetup.AwsSetupError) as caught:
+                awssetup.verify_greenlight(self.settings(), session_factory=self.FakeSession(gateway))
+            self.assertIn(word, str(caught.exception))
+
+    def test_a_gateway_that_cannot_be_read_is_refused(self) -> None:
+        with self.assertRaises(awssetup.AwsSetupError) as caught:
+            awssetup.verify_greenlight(self.settings(), session_factory=self.FakeSession(error=RuntimeError("denied")))
+        self.assertIn("could not check", str(caught.exception))
+
+    def test_a_missing_gateway_is_refused_before_any_call(self) -> None:
+        with self.assertRaises(awssetup.AwsSetupError):
+            awssetup.verify_greenlight(self.settings(gateway_url=""))
+
+    def test_live_start_needs_a_gateway_when_greenlight_is_on(self) -> None:
+        env = {
+            "ORBITS_CONFIG_DIR": tempfile.mkdtemp(),
+            "ORBITS_GS_LIVE": "true",
+            "ORBITS_GREENLIGHT": "true",
+            "AWS_PROFILE": "p",
+            "ORBITS_GS_REGION": "us-east-2",
+            "ORBITS_GS_MISSION_PROFILE_ARN": PROFILE,
+        }
+        with self.assertRaises(awssetup.AwsSetupError) as caught:
+            awssetup.require_ready(env, verify=False)
+        self.assertIn("Greenlight needs the Gateway URL", str(caught.exception))
+
+
 class WizardTest(unittest.TestCase):
     def run_setup(self, argv: list[str], answers: list[str] | None = None) -> tuple[int, str, Path]:
         folder = tempfile.mkdtemp()
@@ -270,6 +339,14 @@ class WizardTest(unittest.TestCase):
         self.assertEqual(features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk"})
         self.assertFalse((Path(folder) / "aws.toml").exists())
 
+    def test_interactive_greenlight_without_a_gateway_turns_live_tasking_off(self) -> None:
+        answers = ["", "", "", "y", "y", "test-profile", "us-east-2", PROFILE, "", "", "n"]
+        code, text, folder = self.run_setup(["setup"], answers)
+        self.assertEqual(code, 0)
+        self.assertIn("Greenlight needs an AgentCore Gateway", text)
+        self.assertIn("live Ground Station tasking stays off too", text)
+        self.assertEqual(features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk"})
+
     def test_greenlight_stays_off_until_its_gateway_is_set(self) -> None:
         folder = tempfile.mkdtemp()
         with (
@@ -289,9 +366,40 @@ class WizardTest(unittest.TestCase):
                     PROFILE,
                 ]
             )
+        self.assertEqual(code, 2)
+        self.assertIn("Greenlight is not ready", out.getvalue())
+        self.assertIn("live Ground Station tasking stays off too", out.getvalue())
+        self.assertEqual(features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk"})
+
+    def test_greenlight_turns_on_only_when_the_gateway_is_verified(self) -> None:
+        folder = tempfile.mkdtemp()
+        with (
+            mock.patch.dict("os.environ", {"ORBITS_CONFIG_DIR": folder}),
+            mock.patch("strands_orbits.awssetup.check_profile", return_value=IDENTITY),
+            mock.patch("strands_orbits.awssetup.verify_greenlight", return_value={"status": "READY"}) as verified,
+            mock.patch("sys.stdout", io.StringIO()),
+        ):
+            code = cli.main(
+                [
+                    "setup",
+                    "--enable",
+                    "greenlight",
+                    "--yes",
+                    "--aws-profile",
+                    "p",
+                    "--mission-profile-arn",
+                    PROFILE,
+                    "--gateway-url",
+                    "https://abc.gateway.bedrock-agentcore.us-east-2.amazonaws.com/mcp",
+                    "--grants-table",
+                    "orbits-grants",
+                ]
+            )
         self.assertEqual(code, 0)
-        self.assertIn("Greenlight stays off", out.getvalue())
-        self.assertEqual(features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk", "ground_station"})
+        verified.assert_called_once()
+        self.assertEqual(
+            features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk", "ground_station", "greenlight"}
+        )
 
 
 if __name__ == "__main__":

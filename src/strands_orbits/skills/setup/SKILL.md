@@ -12,7 +12,7 @@ Set up Strands Orbits once per computer so nobody has to export a long list of v
 1. Asks which optional features to turn on. Simulation, Basilisk and AWS access are free and on by default.
 2. If live Ground Station tasking is on, asks for the AWS profile and Region and checks them with `sts:GetCallerIdentity`.
 3. Picks a Ground Station mission profile (lists yours when your profile can list them, or you paste an ARN).
-4. Asks for the receiver instance and scheduler role (optional, both together), and for Greenlight's Gateway when that is on.
+4. Asks for the receiver instance and scheduler role (optional, both together). If Greenlight is on, it asks whether a Gateway is already deployed and enforcing, then checks it. If not, both Greenlight and live tasking stay off.
 5. Saves `~/.config/strands-orbits/aws.toml` (mode 0600, no credentials) and `~/.config/strands-orbits/features.toml`.
 
 Every command loads those files. A variable you set in your shell overrides them. No cloud resource is created.
@@ -38,6 +38,8 @@ strands-orbits setup --enable ground_station --yes \
   (or their company's sign-in, such as `mwinit`), then run `strands-orbits setup` again.
 - Live Ground Station tasking and Greenlight stay off until the profile check passes and the mission profile is set.
   Do not turn them on to get past an error.
+- Greenlight is fail-closed: it needs a Gateway that is READY with a policy engine in ENFORCE. If the person has not
+  deployed one, leave both Greenlight and live tasking off. Never suggest running a downlink without the guard.
 - Simulation is free and works with no AWS profile. Use it while the person sorts out their AWS access.
 - The person's shell variables win. To stop using the saved values, they can set `ORBITS_CONFIG_DIR` to another folder.
 - Check the result with `strands-orbits features`, then start with `strands-orbits`.

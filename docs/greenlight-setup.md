@@ -3,6 +3,12 @@
 This is optional and costs money while deployed. Skip it and strands-orbits works as before: a person types a
 one-time code on the terminal before any reservation.
 
+**Greenlight is fail-closed.** If you turn it on, `strands-orbits setup` also needs a Gateway URL and a grants table.
+It calls `GetGateway` and refuses unless the Gateway is `READY`, has a policy engine, and that engine is in
+`ENFORCE` mode. If any of that is missing, setup turns off both Greenlight and live Ground Station tasking rather
+than run a downlink without the guard. It returns 2 in scripted setup. Run setup again after you finish the
+Gateway. The same check runs when a session starts, so changing the engine back to `LOG_ONLY` blocks the guard.
+
 With the guard on, the agent has no direct way to reserve. Its reserve call goes to an AgentCore Gateway. A policy
 engine, written with AWS Greenlight, checks it. Then a Lambda that alone holds `groundstation:ReserveContact`
 books the contact, but only for a window you approved.

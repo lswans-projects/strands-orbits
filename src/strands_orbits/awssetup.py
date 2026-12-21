@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .errors import OrbitsError
 
@@ -289,15 +290,20 @@ def require_profile(env: Mapping[str, str] | None = None, *, verify: bool = True
 
 
 def require_ready(env: Mapping[str, str] | None = None, *, verify: bool = True) -> AwsSettings:
-    """Stop unless the live Ground Station settings are complete and the profile works."""
+    """Stop unless the live Ground Station settings are complete and the profile works.
+
+    When Greenlight is on, the Gateway must also be configured and have a policy engine. Live tasking never falls
+    back to an unguarded reservation.
+    """
     source = os.environ if env is None else env
     settings = from_environment(source)
+    guard = source.get("ORBITS_GREENLIGHT", "").strip().lower() in {"1", "true", "yes"}
     if not settings.profile:
         problems = ["no AWS profile is configured"]
         if not _MISSION_ARN.match(settings.mission_profile_arn):
             problems.append("choose a Ground Station mission profile ARN")
     else:
-        problems = validate(settings, need_mission=True)
+        problems = validate(settings, need_mission=True, need_gateway=guard)
     if problems:
         raise AwsSetupError(
             "live Ground Station tasking is not set up: " + "; ".join(problems) + ". Run: strands-orbits setup"
@@ -305,6 +311,38 @@ def require_ready(env: Mapping[str, str] | None = None, *, verify: bool = True) 
     if verify:
         check_profile(settings.profile, settings.region)
     return settings
+
+
+def verify_greenlight(settings: AwsSettings, *, session_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """Check the Greenlight Gateway is there, is ready, and its policy engine enforces.
+
+    A Gateway that is missing, still starting or in log-only mode does not protect anything, so it is refused.
+    """
+    problems = validate(settings, need_gateway=True)
+    if problems:
+        raise AwsSetupError("; ".join(problems))
+    gateway_id = (urlsplit(settings.gateway_url).hostname or "").split(".")[0]
+    try:
+        import boto3
+
+        session = (session_factory or boto3.Session)(profile_name=settings.profile)
+        gateway = session.client("bedrock-agentcore-control", region_name=settings.region).get_gateway(
+            gatewayIdentifier=gateway_id
+        )
+    except Exception as exc:  # noqa: BLE001 - the caller gets one clear message
+        raise AwsSetupError(
+            f"could not check the Greenlight Gateway '{gateway_id}' ({type(exc).__name__}). "
+            "Check its id, Region and your AWS profile"
+        ) from exc
+    status = str(gateway.get("status", ""))
+    if status != "READY":
+        raise AwsSetupError(f"the Greenlight Gateway is {status or 'not ready'}. Wait for READY, then run setup again")
+    engine = gateway.get("policyEngineConfiguration") or {}
+    if not engine.get("arn"):
+        raise AwsSetupError("the Greenlight Gateway has no policy engine. Attach one in the Greenlight setup")
+    if str(engine.get("mode", "")) != "ENFORCE":
+        raise AwsSetupError("the Greenlight policy engine is not enforcing (it is LOG_ONLY). Promote it in Greenlight")
+    return dict(gateway)
 
 
 def replace(settings: AwsSettings, **changes: Any) -> AwsSettings:

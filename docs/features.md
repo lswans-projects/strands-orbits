@@ -27,6 +27,10 @@ profile, receiver and any Greenlight settings. Nothing is exported, and no crede
 - Settings: `~/.config/strands-orbits/aws.toml` (mode 0600). Feature choices: `features.toml` beside it.
 - Live Ground Station tasking stays off until that profile works and a mission profile is set. A command that
   needs it stops with `Run: strands-orbits setup` instead of an AWS error.
+- Greenlight is fail-closed. If you turn it on, setup also needs a Gateway URL and grants table, and it checks the
+  Gateway: status `READY`, a policy engine, and mode `ENFORCE`. If any of that is missing, both Greenlight and live
+  Ground Station tasking stay off. It never falls back to an unguarded downlink. Run setup again after you deploy
+  the Gateway (`docs/greenlight-setup.md`).
 - Simulation and the other free features need no AWS profile.
 - Variables you set in your shell win over the saved settings. Use `ORBITS_CONFIG_DIR` to keep a separate set.
 - Scripted setup: `strands-orbits setup --enable ground_station --yes --aws-profile NAME --mission-profile-arn ARN`.
