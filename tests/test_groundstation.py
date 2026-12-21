@@ -447,6 +447,19 @@ class StatusTest(unittest.TestCase):
         request = opened.call_args.args[0]
         self.assertEqual(request.full_url, "http://127.0.0.1:8101/v1/catalog/search")
 
+    def test_status_surfaces_the_gkb_console_path_from_the_pipeline_output(self) -> None:
+        tasker, clients, _a = make_tasker(FakeGroundStation(), cfg=settings())
+        clients.stepfunctions.describe_execution = lambda **_kw: {
+            "input": json.dumps({"contactId": CONTACT_ID}),
+            "output": json.dumps({"geonemo": {"gkb": {
+                "status": "PUBLISHED",
+                "response": json.dumps({"artifact_id": "gkb_TEST", "console": "/gkb/gkb_TEST"}),
+            }}}),
+        }
+        out = tasker.status(CONTACT_ID)
+        self.assertEqual(out["pipeline"]["gkb_console"], "/gkb/gkb_TEST")
+        self.assertEqual(out["pipeline"]["geonemo"]["gkb"]["status"], "PUBLISHED")
+
     def test_one_failing_lookup_does_not_hide_the_others(self) -> None:
         gs = FakeGroundStation()
         tasker, clients, _a = make_tasker(gs, cfg=settings(geonemo_url="http://127.0.0.1:8101"))

@@ -811,7 +811,22 @@ class ContactTasker:
             except json.JSONDecodeError:
                 continue
             if started_for == contact_id:
-                return {"execution": run["name"], "status": run["status"], "started": str(run["startDate"])}
+                result = {"execution": run["name"], "status": run["status"], "started": str(run["startDate"])}
+                try:
+                    output = json.loads(detail.get("output", "{}"))
+                except json.JSONDecodeError:
+                    output = {}
+                geonemo = output.get("geonemo") if isinstance(output, dict) else None
+                if isinstance(geonemo, dict):
+                    result["geonemo"] = geonemo
+                    gkb = geonemo.get("gkb") if isinstance(geonemo.get("gkb"), dict) else {}
+                    try:
+                        published = json.loads(gkb.get("response", ""))
+                    except (json.JSONDecodeError, TypeError):
+                        published = {}
+                    if isinstance(published, dict) and published.get("console"):
+                        result["gkb_console"] = published["console"]
+                return result
         return {"status": "no run yet"}
 
     def _geonemo(self, start: datetime, end: datetime) -> dict[str, Any]:
