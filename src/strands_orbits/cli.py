@@ -18,6 +18,7 @@ import os
 import re
 import sys
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,34 @@ def _parser() -> argparse.ArgumentParser:
     package.add_argument("--out", default="orbits-gateway-tools.zip", metavar="FILE")
     target = guard_sub.add_parser("target-config", help="print the Gateway target JSON for the Lambda")
     target.add_argument("--lambda-arn", required=True, metavar="ARN")
+    mcp = sub.add_parser("mcp", help="run one of the three MCP servers (tasking, geoprocessing, orchestration)")
+    mcp.add_argument("server", choices=("tasking", "geoprocessing", "orchestration"))
+    mcp.add_argument("--http", type=int, metavar="PORT", help="serve on 127.0.0.1:PORT instead of stdio")
+    watch = sub.add_parser("monitor", help="watch a downlink: cron entries timed to the contact window")
+    watch_sub = watch.add_subparsers(dest="monitor_command", required=True)
+    w_install = watch_sub.add_parser("install", help="add cron entries for one contact")
+    w_install.add_argument("--contact", required=True, metavar="CONTACT_ID")
+    w_install.add_argument(
+        "--auto-process", action="store_true", help="let it start processing for this contact (asks you)"
+    )
+    w_install.add_argument("--no-agent", action="store_true", help="run the plain check only; no agent")
+    w_install.add_argument("--margin", type=int, default=5, metavar="MINUTES")
+    w_run = watch_sub.add_parser("run", help="what each cron entry runs")
+    w_run.add_argument("--contact", required=True, metavar="CONTACT_ID")
+    w_run.add_argument("--phase", required=True, choices=("preflight", "capture", "settle"))
+    w_run.add_argument("--no-agent", action="store_true")
+    w_run.add_argument("--force", action="store_true", help="run even if it is not the time for this check")
+    watch_sub.add_parser("list", help="monitors and their cron entries")
+    w_cancel = watch_sub.add_parser("cancel", help="remove a monitor")
+    w_cancel.add_argument("--contact", required=True, metavar="CONTACT_ID")
+    skill = sub.add_parser("skill", help="list, show or install the bundled agent skills")
+    skill_sub = skill.add_subparsers(dest="skill_command", required=True)
+    skill_sub.add_parser("list")
+    skill_show = skill_sub.add_parser("show")
+    skill_show.add_argument("name")
+    skill_put = skill_sub.add_parser("install", help="copy a skill to a skills folder, for example ~/.kiro/skills")
+    skill_put.add_argument("name")
+    skill_put.add_argument("--to", required=True, metavar="FOLDER")
     listing = sub.add_parser("features", help="show optional features, their cost and what is missing")
     listing.add_argument("--json", action="store_true")
     return parser
@@ -235,6 +264,69 @@ def _cmd_greenlight(args: argparse.Namespace, out: Any) -> int:
     return 0
 
 
+def _cmd_mcp(args: argparse.Namespace, out: Any) -> int:
+    from .servers import build
+    from .servers.base import serve
+
+    serve(build(args.server), http_port=args.http)
+    return 0
+
+
+def _cmd_skill(args: argparse.Namespace, out: Any) -> int:
+    from . import monitor_agent
+
+    if args.skill_command == "list":
+        for name in monitor_agent.skill_names():
+            print(name, file=out)
+    elif args.skill_command == "show":
+        print(monitor_agent.skill_text(args.name), file=out)
+    else:
+        target = monitor_agent.install_skill(args.name, Path(args.to))
+        print(f"Installed {args.name} to {target}", file=out)
+    return 0
+
+
+def _cmd_monitor(args: argparse.Namespace, out: Any) -> int:
+    from datetime import UTC, datetime
+
+    from . import monitor, monitor_agent
+    from .groundstation import TerminalApprover
+    from .pipeline import Pipeline, PipelineSettings, aws_pipeline_clients
+
+    store, cron = monitor.PlanStore(), monitor.CronTab()
+    command = args.monitor_command
+    if command == "list":
+        print(json.dumps({"monitors": [asdict(p) for p in store.all()], "cron": cron.entries()}, indent=2), file=out)
+        return 0
+    if command == "cancel":
+        print(json.dumps(monitor.uninstall(args.contact, store, cron)), file=out)
+        return 0
+    settings = PipelineSettings.from_env()
+    pipeline = Pipeline(settings, aws_pipeline_clients(settings.region))
+    if command == "install":
+        info = pipeline.contact(args.contact)
+        approved = monitor.approve_unattended_processing(TerminalApprover(), args.contact) if args.auto_process else ""
+        plan = monitor.MonitorPlan(
+            args.contact, info["start"], info["end"], args.margin, args.auto_process, approved, not args.no_agent
+        )
+        print(json.dumps(monitor.install(plan, store, cron), indent=2), file=out)
+        return 0
+    plan = store.load(args.contact)  # run
+    now = datetime.now(UTC)
+    report = monitor.run_check(plan, args.phase, pipeline, force=args.force)
+    print(json.dumps(report, indent=2, default=str), file=out)
+    if report.get("status") == "skipped":
+        return 0
+    if plan.agent and not args.no_agent:
+        try:
+            print("\n" + monitor_agent.run_agent(plan, args.phase, report, model=_model()), file=out)
+        except Exception as exc:  # noqa: BLE001 - the check above already ran and was recorded
+            print(f"\n(agent skipped: {type(exc).__name__}: {str(exc)[:160]})", file=out)
+    if monitor.finished(plan, args.phase, now):
+        monitor.uninstall(args.contact, store, cron)
+    return 0 if report["verdict"] == "ok" else 1
+
+
 def _first_run(out: Any) -> bool:
     """Offer the feature wizard once, on a person's first command. Never in scripts, pipes or CI."""
     if features.has_saved_choice() or os.environ.get("ORBITS_NO_PROMPT"):
@@ -269,6 +361,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "setup": _cmd_setup,
         "features": _cmd_features,
         "greenlight": _cmd_greenlight,
+        "mcp": _cmd_mcp,
+        "monitor": _cmd_monitor,
+        "skill": _cmd_skill,
     }
     try:
         if args.command in {"chat", "plan"}:

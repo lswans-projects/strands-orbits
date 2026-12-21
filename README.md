@@ -6,6 +6,14 @@
 
 There is no path that sends a command to a real satellite. The simulation touches no real system. The opt-in [live Ground Station module](docs/ground-station-live.md) reserves downlink contacts on a public-broadcast satellite and nothing else. Test data is fake and scrambled. No real ITAR data belongs in this repository.
 
+## MCP servers
+
+The tools ship as three separate MCP servers: `tasking` (AWS Ground Station and third-party imagery vendors),
+`geoprocessing` (work with geo data and send it to a GeoNeMo you already run; GeoNeMo is not installed) and `orchestration`
+(move the data stage by stage and watch the downlink). Start one with `strands-orbits mcp tasking`. See
+[docs/mcp-servers.md](docs/mcp-servers.md), [docs/third-party-tasking.md](docs/third-party-tasking.md) and
+[docs/monitor-downlink.md](docs/monitor-downlink.md).
+
 ## Optional features
 
 A fresh install is free and local. Run `strands-orbits` for an interactive session (see [docs/cli.md](docs/cli.md)). The first command you run in a terminal asks which features you want (once). Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
