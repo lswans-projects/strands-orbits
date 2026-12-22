@@ -455,19 +455,20 @@ class TerminalApprover:
     """Ask the person at the local terminal. Reads /dev/tty, so the model's tool input cannot answer it."""
 
     def approve(self, summary: str, code: str, ttl_seconds: int) -> str | None:
-        try:
-            tty = open("/dev/tty", "r+")  # noqa: SIM115
-        except OSError:
-            return None
-        with tty:
-            tty.write(f"\n=== Approval needed ===\n{summary}\n")
-            tty.write(f"Type {code} within {ttl_seconds} s to approve; anything else denies: ")
-            tty.flush()
-            ready, _, _ = select.select([tty], [], [], ttl_seconds)
-            if not ready:
-                tty.write("\nTimed out: denied.\n")
+        with contextlib.ExitStack() as stack:
+            try:
+                tty_in = stack.enter_context(open("/dev/tty"))  # noqa: SIM115
+                tty_out = stack.enter_context(open("/dev/tty", "w"))  # noqa: SIM115
+            except OSError:
                 return None
-            answer = tty.readline().strip()
+            tty_out.write(f"\n=== Approval needed ===\n{summary}\n")
+            tty_out.write(f"Type {code} within {ttl_seconds} s to approve; anything else denies: ")
+            tty_out.flush()
+            ready, _, _ = select.select([tty_in], [], [], ttl_seconds)
+            if not ready:
+                tty_out.write("\nTimed out: denied.\n")
+                return None
+            answer = tty_in.readline().strip()
         return getpass.getuser() if answer == code else None
 
 

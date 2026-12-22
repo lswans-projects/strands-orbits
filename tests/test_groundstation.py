@@ -543,6 +543,27 @@ class ToolAndApproverTest(unittest.TestCase):
         with mock.patch("builtins.open", return_value=tty), mock.patch("select.select", return_value=([], [], [])):
             self.assertIsNone(TerminalApprover().approve("s", "abc123", 5))
 
+    def test_terminal_approver_does_not_need_read_write_tty_mode(self) -> None:
+        tty_in, tty_out = mock.MagicMock(), mock.MagicMock()
+        tty_in.__enter__.return_value = tty_in
+        tty_out.__enter__.return_value = tty_out
+        tty_in.readline.return_value = "abc123\n"
+        opened = []
+
+        def fake_open(_path, mode="r"):
+            opened.append(mode)
+            if mode == "r+":
+                raise OSError("read/write terminal streams are not seekable")
+            return tty_in if mode == "r" else tty_out
+
+        with (
+            mock.patch("builtins.open", side_effect=fake_open),
+            mock.patch("select.select", return_value=([tty_in], [], [])),
+            mock.patch("getpass.getuser", return_value="someone"),
+        ):
+            self.assertEqual(TerminalApprover().approve("s", "abc123", 5), "someone")
+        self.assertEqual(opened, ["r", "w"])
+
 
 if __name__ == "__main__":
     unittest.main()
