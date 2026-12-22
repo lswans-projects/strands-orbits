@@ -26,7 +26,7 @@ import select
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -36,8 +36,9 @@ from strands import tool
 
 from .config import _boolean, _number
 from .errors import ConfigError, OrbitsError
-from .fetcher import FeedFetcher
+from .fetcher import TRANSIENT_FEED_REASONS, FeedFetcher, fetch_with_retry
 from .identity import IdentityError, IdentityService
+from .parser import FeedRejected
 from .simulation import Simulation
 from .tle import TLE
 from .viz.geodetic import ecef_to_geodetic
@@ -822,7 +823,8 @@ class ContactTasker:
                     geonemo = detail.get("geonemo") if isinstance(detail, dict) else None
                 if isinstance(geonemo, dict):
                     result["geonemo"] = geonemo
-                    gkb = geonemo.get("gkb") if isinstance(geonemo.get("gkb"), dict) else {}
+                    gkb_value = geonemo.get("gkb")
+                    gkb: dict[str, Any] = gkb_value if isinstance(gkb_value, dict) else {}
                     try:
                         published = json.loads(gkb.get("response", ""))
                     except (json.JSONDecodeError, TypeError):
@@ -865,6 +867,7 @@ def build_tasker(
     tle: TLE | None = None,
     fetcher: FeedFetcher | None = None,
     now: Any = None,
+    status: Callable[[str], None] | None = None,
 ) -> ContactTasker:
     """Wire the planner and tasker. Needs AWS credentials (read for planning) and a fresh public TLE."""
 
@@ -876,7 +879,30 @@ def build_tasker(
         aws = aws_clients(settings.region)
     if tle is None:
         url = f"https://celestrak.org/NORAD/elements/gp.php?CATNR={settings.norad_id}&FORMAT=2le"
-        records = (fetcher or FeedFetcher()).fetch(url).records
+        notify = status or (lambda _message: None)
+
+        def retrying(attempt: int, total: int, delay: float, exc: Exception) -> None:
+            reason = getattr(exc, "reason", None) or str(exc)
+            notify(
+                f"Orbit feed request failed ({reason}); retrying in {delay:g}s "
+                f"(attempt {attempt + 1}/{total})..."
+            )
+
+        try:
+            records = fetch_with_retry(
+                fetcher or FeedFetcher(timeout_seconds=15.0),
+                url,
+                attempts=3,
+                on_retry=retrying,
+            ).records
+        except Exception as exc:
+            reason = getattr(exc, "reason", None) or str(exc)
+            if isinstance(exc, FeedRejected) and exc.reason not in TRANSIENT_FEED_REASONS:
+                raise GroundStationError(f"could not fetch NOAA-20 orbit data ({reason})") from exc
+            raise GroundStationError(
+                f"could not fetch NOAA-20 orbit data after 3 attempts ({reason}); "
+                "check the network or celestrak.org and try again"
+            ) from exc
         tle = next(iter(records), None)
         if tle is None:
             raise GroundStationError("no orbit record was returned for the satellite")

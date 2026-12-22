@@ -46,7 +46,7 @@ from .errors import (
     TLEAgeExceeded,
     TLEError,
 )
-from .fetcher import FeedFetcher, FetchResult
+from .fetcher import FeedFetcher, FetchResult, fetch_with_retry
 from .identity import (
     AccessDenied,
     ClaimRevoked,
@@ -160,6 +160,7 @@ __all__ = [
     "FeedFetcher",
     "FeedRejected",
     "FetchResult",
+    "fetch_with_retry",
     "FilteredRows",
     "FlowLogEntry",
     "GroupTooSmallError",

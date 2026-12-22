@@ -118,7 +118,7 @@ def _settings() -> GroundStationSettings:
 def _cmd_plan(args: argparse.Namespace, out: Any) -> int:
     settings = _settings()
     region = Region.from_json("[" + args.region + "]")
-    tasker = build_tasker(settings)
+    tasker = build_tasker(settings, status=lambda message: print(message, file=sys.stderr, flush=True))
     found = tasker.plan(region, hours=args.hours, min_coverage=args.min_coverage)
     print(json.dumps({"count": len(found), "candidates": [c.as_dict() for c in found]}, indent=2), file=out)
     return 0
@@ -152,7 +152,7 @@ def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
     if _live_on():
         settings = _settings()
         director = load_director(args.launch_director) if args.launch_director else None
-        tasker = build_tasker(settings)
+        tasker = build_tasker(settings, status=lambda message: print(message, file=sys.stderr, flush=True))
         ctx = make_context(
             settings, tasker, model=model, geonemo_mcp_url=os.environ.get("ORBITS_GS_GEONEMO_MCP_URL", "")
         )

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest import mock
 
-from strands_orbits import TLE
+from strands_orbits import TLE, FeedRejected
 from strands_orbits.errors import ConfigError
 from strands_orbits.groundstation import (
     AwsClients,
@@ -207,6 +207,27 @@ def sub_point_box(tasker: ContactTasker, when: datetime, half_degrees: float = 3
 
 
 class SettingsAndGuardsTest(unittest.TestCase):
+    def test_orbit_feed_retries_are_reported_on_the_terminal(self) -> None:
+        class FlakyFetcher:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def fetch(self, url):
+                self.calls += 1
+                if self.calls < 3:
+                    raise FeedRejected("secure transport failed", host="celestrak.org")
+                return type("Result", (), {"records": (fake_tle(),)})()
+
+        fetcher = FlakyFetcher()
+        messages = []
+        clients = AwsClients(FakeGroundStation(), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn())
+        with mock.patch("strands_orbits.fetcher.time.sleep", lambda _seconds: None):
+            build_tasker(settings(), clients=clients, fetcher=fetcher, status=messages.append)
+        self.assertEqual(fetcher.calls, 3)
+        self.assertEqual(len(messages), 2)
+        self.assertIn("retrying in 1s (attempt 2/3)", messages[0])
+        self.assertIn("retrying in 2s (attempt 3/3)", messages[1])
+
     def test_settings_refuse_unreviewed_resources(self) -> None:
         with self.assertRaises(ConfigError):
             settings(mission_profile_arn="arn:aws:s3:::bucket")
