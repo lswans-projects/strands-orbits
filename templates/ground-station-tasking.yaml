@@ -1,0 +1,187 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Strands Orbits live Ground Station tasking permissions (downlink only). Creates a scoped IAM managed policy for
+  the person or role that runs the tasking tool, and a role that EventBridge Scheduler uses to start and stop one
+  receiver instance around a contact. It reserves nothing and attaches nothing: the operator attaches the policy.
+  Review before any deployment.
+
+Parameters:
+  MissionProfileArn:
+    Type: String
+    Description: The downlink-only mission profile the tool may read.
+    AllowedPattern: "^arn:aws[a-z-]*:groundstation:[a-z0-9-]+:[0-9]{12}:mission-profile/[0-9a-f-]{36}$"
+  ReceiverInstanceId:
+    Type: String
+    Description: The one EC2 receiver instance the scheduler may start and stop.
+    AllowedPattern: "^i-[0-9a-f]{8,17}$"
+  PipelineRuleName:
+    Type: String
+    Default: ""
+    Description: Optional EventBridge rule (in this Region) that starts the processing pipeline. Empty = not managed.
+    AllowedPattern: "^[A-Za-z0-9._-]{0,64}$"
+  PipelineStateMachineName:
+    Type: String
+    Default: ""
+    Description: Optional Step Functions state machine name (in this Region) whose runs the tool may read.
+    AllowedPattern: "^[A-Za-z0-9_-]{0,80}$"
+  ScheduleGroupName:
+    Type: String
+    Default: strands-orbits
+    AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+
+Conditions:
+  HasRule:
+    Fn::Not:
+      - Fn::Equals: [{Ref: PipelineRuleName}, ""]
+  HasStateMachine:
+    Fn::Not:
+      - Fn::Equals: [{Ref: PipelineStateMachineName}, ""]
+
+Resources:
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name:
+        Ref: ScheduleGroupName
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: EventBridge Scheduler starts and stops the Ground Station receiver. Nothing else.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+      Policies:
+        - PolicyName: receiver-power
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:StartInstances
+                  - ec2:StopInstances
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ReceiverInstanceId}"
+
+  OperatorPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Strands Orbits live Ground Station tasking. Downlink only; attach to the operator on purpose.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ListWindowsAndSatellites
+            Effect: Allow
+            Action:
+              - groundstation:ListContacts
+              - groundstation:ListSatellites
+            Resource: "*"
+          - Sid: ReadTheMissionProfile
+            Effect: Allow
+            Action: groundstation:GetMissionProfile
+            Resource:
+              Ref: MissionProfileArn
+          - Sid: DescribeContacts
+            Effect: Allow
+            Action: groundstation:DescribeContact
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+          # ReserveContact has no resource-level permissions, so the mission profile and the satellite are enforced
+          # by the tool (downlink-only check, allow-listed NORAD id). IAM can still require the approval tags.
+          - Sid: ReserveOnlyApprovedTaggedContacts
+            Effect: Allow
+            Action: groundstation:ReserveContact
+            Resource: "*"
+            Condition:
+              "Null":
+                "aws:RequestTag/orbits-request": "false"
+                "aws:RequestTag/orbits-approved-by": "false"
+              ForAllValues:StringEquals:
+                "aws:TagKeys":
+                  - orbits-request
+                  - orbits-approved-by
+          - Sid: TagTheContactItReserves
+            Effect: Allow
+            Action: groundstation:TagResource
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+            Condition:
+              ForAllValues:StringEquals:
+                "aws:TagKeys":
+                  - orbits-request
+                  - orbits-approved-by
+          - Sid: CancelOnlyContactsThisToolBooked
+            Effect: Allow
+            Action: groundstation:CancelContact
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+            Condition:
+              "Null":
+                "aws:ResourceTag/orbits-request": "false"
+          - Sid: ScheduleReceiverPower
+            Effect: Allow
+            Action:
+              - scheduler:CreateSchedule
+              - scheduler:DeleteSchedule
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ScheduleGroupName}/orbits-gs-*"
+          - Sid: PassOnlyTheSchedulerRole
+            Effect: Allow
+            Action: iam:PassRole
+            Resource:
+              Fn::GetAtt: [SchedulerRole, Arn]
+            Condition:
+              StringEquals:
+                iam:PassedToService: scheduler.amazonaws.com
+          - Sid: ReadReceiverState
+            Effect: Allow
+            Action: ec2:DescribeInstances
+            Resource: "*"
+          - Sid: StartReceiverNowWhenTheContactIsSoon
+            Effect: Allow
+            Action: ec2:StartInstances
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ReceiverInstanceId}"
+          - Fn::If:
+              - HasRule
+              - Sid: EnableThePipelineRule
+                Effect: Allow
+                Action:
+                  - events:EnableRule
+                  - events:DescribeRule
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${PipelineRuleName}"
+              - Ref: AWS::NoValue
+          - Fn::If:
+              - HasStateMachine
+              - Sid: ReadPipelineRuns
+                Effect: Allow
+                Action:
+                  - states:ListExecutions
+                  - states:DescribeExecution
+                Resource:
+                  - Fn::Sub: "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${PipelineStateMachineName}"
+                  - Fn::Sub: "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${PipelineStateMachineName}:*"
+              - Ref: AWS::NoValue
+
+Outputs:
+  OperatorPolicyArn:
+    Description: Attach this to the person or role that runs the tasking tool.
+    Value:
+      Ref: OperatorPolicy
+  SchedulerRoleArn:
+    Description: Set as ORBITS_GS_SCHEDULER_ROLE_ARN.
+    Value:
+      Fn::GetAtt: [SchedulerRole, Arn]
+  ScheduleGroup:
+    Description: Set as ORBITS_GS_SCHEDULER_GROUP.
+    Value:
+      Ref: ScheduleGroup

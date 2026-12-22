@@ -1,10 +1,22 @@
 # Strands Orbits
 
-**Demo and reference pattern. Simulation only.**
+**Demo and reference pattern. Simulation by default. The optional live Ground Station module is downlink-only and needs a person to approve each reservation.**
 
 `strands-orbits` is a Python package for letting a Strands agent task simulated satellites. It builds on `strands-robots` and keeps the same core ideas: a world (`Simulation`), a body (`Satellite`), a `Policy`, a manifest, a safety chain, and an e-stop.
 
-Version 1 has no path that sends a command to a real satellite. Test data is fake and scrambled. No real ITAR data belongs in this repository.
+There is no path that sends a command to a real satellite. The simulation touches no real system. The opt-in [live Ground Station module](docs/ground-station-live.md) reserves downlink contacts on a public-broadcast satellite and nothing else. Test data is fake and scrambled. No real ITAR data belongs in this repository.
+
+## MCP servers
+
+The tools ship as three separate MCP servers: `tasking` (AWS Ground Station and third-party imagery vendors),
+`geoprocessing` (work with geo data and send it to a GeoNeMo you already run; GeoNeMo is not installed) and `orchestration`
+(move the data stage by stage and watch the downlink). Start one with `strands-orbits mcp tasking`. See
+[docs/mcp-servers.md](docs/mcp-servers.md), [docs/third-party-tasking.md](docs/third-party-tasking.md) and
+[docs/monitor-downlink.md](docs/monitor-downlink.md).
+
+## Optional features
+
+A fresh install is free and local. Run `strands-orbits` for an interactive session (see [docs/cli.md](docs/cli.md)). The first command you run in a terminal asks which features you want (once). It also sets up your AWS profile and mission profile if you turn on live tasking, and saves them in `~/.config/strands-orbits/`. No more exported environment variables. Run `strands-orbits features` to see what is on and what each feature costs, and `strands-orbits setup` to choose. Paid cloud features are off until you turn them on. See [docs/features.md](docs/features.md).
 
 ## Status
 
@@ -129,7 +141,7 @@ sim = Simulation(
 
 This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or flight-ready**.
 
-- The package simulates only. It does not command real satellites.
+- The simulation touches no real system. The optional live module reserves real AWS Ground Station downlink contacts after a person approves each one. It never commands a satellite, and it refuses any mission profile with an uplink path.
 - All examples use fake, scrambled data. Real export-controlled data needs an approved boundary and review by an export-control office.
 - Position outputs are model estimates, not truth. They must name the model, TLE age, and error range. Old TLEs must be refused.
 - The error range is a demo planning envelope, not a covariance or guaranteed bound. Basilisk uses a point-mass Earth demo model. It is not an independent truth source.
@@ -139,11 +151,11 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - No host access pattern is shipped. A deployment must use SSM Session Manager rather than SSH and open port 22.
 - No KMS key policy, database encryption setup, private subnet layout, EC2 instance, or launch template is shipped. `METADATA_OPTIONS` is an IMDSv2 configuration fragment only; it does not prove any instance uses it.
 - No CloudTrail organization trail or roughly seven-year audit retention is configured.
-- No live AWS Ground Station, command service, Aurora, or Strands Box integration is claimed until it is built and tested.
+- The live Ground Station module is tested with fake AWS clients and with read-only calls to one real account (contact windows, mission profile, satellite). A real reservation followed by a full contact and pipeline run has not been run by the agent. No command service, Aurora, or Strands Box integration is claimed until it is built and tested.
 - The schema tests use local PostgreSQL. No Aurora branch was created or tested by the agent. Views plus column grants are the default; Aurora masking behavior still needs branch verification.
 - The identity layer uses a demo HMAC signer. It does not prove a real person's status, MFA, or vetting. Replace it with a vetted IdP before any real use.
 - The command gate and command service are in-process simulation checks, not a network security boundary. The Greenlight hook is local process control, not an AgentCore Gateway, Strands Box, or MCP integration.
-- Contact windows are simulated and must be marked `verified` before use. No AWS Ground Station contact-window verification or demodulation is implemented.
+- In simulation, contact windows are simulated and must be marked `verified` before use. In live mode windows come from AWS `ListContacts` (an external source). No demodulation is implemented here: AWS managed demodulation and a receiver outside this package do that.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - Local eval coverage is mapped in [docs/eval-status.md](docs/eval-status.md). Local tests do not satisfy the release rule for Aurora, deployed network controls, external identity, or external Greenlight.
 
@@ -193,13 +205,25 @@ tools = [sim.tool, gate.tool]
 
 A maneuver returns `denied` without a human-signed approval. A human can create an approval with `gate.approvals.approve(...)`, serialize it with `approval.as_dict()`, and pass it to the gate tool as `approval_json`. The approval is bound to the full command content. The tool does not expose approval creation, e-stop clearance, or direct service access.
 
+## Live Ground Station tasking (opt-in)
+
+`strands_orbits.groundstation` plans and reserves real AWS Ground Station downlink contacts for NOAA-20 / JPSS-1 (VIIRS direct broadcast). It is separate from the simulation and off unless `ORBITS_GS_LIVE=true`. `ORBITS_GROUND_STATION_MODE` stays `sim`; the simulation config still refuses `live`.
+
+```bash
+ORBITS_GS_LIVE=true ORBITS_GS_MISSION_PROFILE_ARN=arn:aws:groundstation:... orbits-chat
+# or, with your own launch-director file (see docs/ground-station-live.md):
+strands-orbits chat --launch-director agent.py --msg "reserve the best Ohio pass tomorrow ..."
+```
+
+You: "downlink a VIIRS pass over Ohio and southern Michigan tomorrow." The agent plans real windows with an estimated region coverage, shows candidates, and reserves one only after you type a one-time code on the terminal. The model cannot answer that prompt. Setup, limits, and the end-to-end flow are in [docs/ground-station-live.md](docs/ground-station-live.md).
+
 ## Native CloudFormation templates
 
 `templates/aurora-serverless.yaml` defines a private, encrypted Aurora PostgreSQL Serverless v2 cluster with a managed Secrets Manager password, TLS enforcement, and a 24-hour auto-pause. `templates/ground-station-contact.yaml` defines a downlink-only Ground Station mission profile with a private dataflow endpoint. Both are linted locally with cfn-lint. They are not deployed by the agent.
 
 ```bash
 hatch run test tests/test_templates.py
-cfn-lint templates/aurora-serverless.yaml templates/ground-station-contact.yaml
+cfn-lint templates/aurora-serverless.yaml templates/ground-station-contact.yaml templates/ground-station-tasking.yaml
 ```
 
 See [templates/README.md](templates/README.md) for parameters and limits. The Ground Station template does not demodulate, decode, record, uplink, or command a satellite.

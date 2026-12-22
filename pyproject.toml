@@ -19,14 +19,16 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Astronomy",
 ]
 dependencies = [
+    "mcp>=1.9",
     "sgp4>=2.23",
     "skyfield>=1.49",
+    "strands-agents>=1.0,<2",
     "strands-robots>=0.6,<2",
 ]
 
 [project.optional-dependencies]
 basilisk = ["bsk>=2.5"]
-aws = ["boto3>=1.43"]
+aws = ["boto3>=1.43", "botocore[crt]"]  # crt: needed when you sign in with `aws login`
 evals = ["strands-agents-evals>=1.1,<2"]
 all = ["strands-orbits[basilisk,aws,evals]"]
 dev = [
@@ -41,6 +43,10 @@ dev = [
     "ruff>=0.6",
     "strands-agents-evals>=1.1,<2",
 ]
+
+[project.scripts]
+strands-orbits = "strands_orbits.cli:main"
+orbits-chat = "strands_orbits.chat:main"
 
 [project.urls]
 Homepage = "https://github.com/strands-labs/orbits"
@@ -86,8 +92,12 @@ strict = true
 files = ["src/strands_orbits"]
 
 [[tool.mypy.overrides]]
-module = ["Basilisk.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
+module = ["Basilisk.*", "boto3.*", "botocore.*", "shapely.*", "pyproj.*", "sgp4.*", "skyfield.*", "strands_evals.*", "tests.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["strands_orbits.servers.*"]
+disallow_untyped_decorators = false  # the MCP server's tool decorator is untyped
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

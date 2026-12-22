@@ -1,0 +1,335 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Strands Orbits optional Greenlight guard, part 1: the grants table, the Gateway tools Lambda, the Gateway service
+  role, and two IAM policies (agent, approver). Part 2 (policy engine, Gateway, target) is plain AWS CLI because
+  CloudFormation has no resource type for them yet; see docs/greenlight-setup.md. Creates billable resources.
+  Review before deploying. Nothing in the Python package deploys this.
+
+Parameters:
+  MissionProfileArn:
+    Type: String
+    Description: The one downlink-only mission profile the tools may use.
+    AllowedPattern: "^arn:aws[a-z-]*:groundstation:[a-z0-9-]+:[0-9]{12}:mission-profile/[0-9a-f-]{36}$"
+  SatelliteArn:
+    Type: String
+    Description: The onboarded NOAA-20 / JPSS-1 satellite ARN (NORAD 43013).
+    AllowedPattern: "^arn:aws[a-z-]*:groundstation::[0-9]{12}:satellite/[0-9a-f-]{36}$"
+  GroundStationName:
+    Type: String
+    Default: Ohio 1
+    AllowedPattern: "^[A-Za-z0-9 ._-]{1,64}$"
+  AdditionalGroundStations:
+    Type: String
+    Default: ""
+    Description: Optional extra ground station names, comma separated (up to 5). Same mission profile; check it can deliver from each.
+    AllowedPattern: "^([A-Za-z0-9 ._-]{1,64}(,[A-Za-z0-9 ._-]{1,64}){0,4})?$"
+  CodeBucket:
+    Type: String
+    Description: S3 bucket that holds the zip from `strands-orbits greenlight package`.
+  CodeKey:
+    Type: String
+    Default: orbits-gateway-tools.zip
+  MaxContactSeconds:
+    Type: Number
+    Default: 900
+    MinValue: 60
+    MaxValue: 1800
+  MaxPendingContacts:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 20
+  ReceiverInstanceId:
+    Type: String
+    Default: ""
+    Description: Optional receiver instance the tools start and stop around a contact. Empty = not managed.
+    AllowedPattern: "^(i-[0-9a-f]{8,17})?$"
+  SchedulerRoleArn:
+    Type: String
+    Default: "arn:aws:iam::000000000000:role/not-used-without-a-receiver"
+    Description: >-
+      Role EventBridge Scheduler uses to start and stop the receiver (SchedulerRoleArn output of the tasking
+      template). Only used when ReceiverInstanceId is set.
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[\\w+=,.@/-]+$"
+  ScheduleGroupName:
+    Type: String
+    Default: strands-orbits
+    AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+
+Rules:
+  ReceiverNeedsSchedulerRole:
+    RuleCondition:
+      Fn::Not:
+        - Fn::Equals: [{Ref: ReceiverInstanceId}, ""]
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals: [{Ref: SchedulerRoleArn}, "arn:aws:iam::000000000000:role/not-used-without-a-receiver"]
+        AssertDescription: Set SchedulerRoleArn when you set ReceiverInstanceId.
+
+Conditions:
+  HasExtraStations:
+    Fn::Not:
+      - Fn::Equals: [{Ref: AdditionalGroundStations}, ""]
+  HasReceiver:
+    Fn::Not:
+      - Fn::Equals: [{Ref: ReceiverInstanceId}, ""]
+
+Resources:
+  GrantsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: grant_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: grant_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  ToolRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: The only principal that can reserve a Ground Station contact. Reads grants, never writes them.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      Policies:
+        - PolicyName: contacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: UseGrantsButNeverCreateThem
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  Fn::GetAtt: [GrantsTable, Arn]
+              - Sid: ReadMissionProfile
+                Effect: Allow
+                Action: groundstation:GetMissionProfile
+                Resource:
+                  Ref: MissionProfileArn
+              - Sid: ListContacts
+                Effect: Allow
+                Action: groundstation:ListContacts
+                Resource: "*"
+              - Sid: DescribeContacts
+                Effect: Allow
+                Action: groundstation:DescribeContact
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+              # ReserveContact has no resource-level permissions. The Lambda pins the mission profile, the
+              # satellite and the window; IAM still requires the two approval tags and nothing else.
+              - Sid: ReserveOnlyApprovedTaggedContacts
+                Effect: Allow
+                Action: groundstation:ReserveContact
+                Resource: "*"
+                Condition:
+                  "Null":
+                    "aws:RequestTag/orbits-request": "false"
+                    "aws:RequestTag/orbits-approved-by": "false"
+                  ForAllValues:StringEquals:
+                    "aws:TagKeys":
+                      - orbits-request
+                      - orbits-approved-by
+              - Sid: TagTheContactItReserves
+                Effect: Allow
+                Action: groundstation:TagResource
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+                Condition:
+                  ForAllValues:StringEquals:
+                    "aws:TagKeys":
+                      - orbits-request
+                      - orbits-approved-by
+              - Sid: CancelOnlyContactsThisToolBooked
+                Effect: Allow
+                Action: groundstation:CancelContact
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+                Condition:
+                  "Null":
+                    "aws:ResourceTag/orbits-request": "false"
+              - Fn::If:
+                  - HasReceiver
+                  - Sid: ScheduleReceiverPower
+                    Effect: Allow
+                    Action:
+                      - scheduler:CreateSchedule
+                      - scheduler:DeleteSchedule
+                    Resource:
+                      Fn::Sub: "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${ScheduleGroupName}/orbits-gs-*"
+                  - Ref: AWS::NoValue
+              - Fn::If:
+                  - HasReceiver
+                  - Sid: PassOnlyTheSchedulerRole
+                    Effect: Allow
+                    Action: iam:PassRole
+                    Resource:
+                      Ref: SchedulerRoleArn
+                    Condition:
+                      StringEquals:
+                        iam:PassedToService: scheduler.amazonaws.com
+                  - Ref: AWS::NoValue
+              - Fn::If:
+                  - HasReceiver
+                  - Sid: StartReceiverNowWhenTheContactIsSoon
+                    Effect: Allow
+                    Action: ec2:StartInstances
+                    Resource:
+                      Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ReceiverInstanceId}"
+                  - Ref: AWS::NoValue
+
+  ToolFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Strands Orbits Gateway tools (check_authorization, reserve_contact, cancel_contact).
+      Runtime: python3.12
+      Handler: gateway_lambda.handler
+      Timeout: 60
+      MemorySize: 256
+      Role:
+        Fn::GetAtt: [ToolRole, Arn]
+      Code:
+        S3Bucket:
+          Ref: CodeBucket
+        S3Key:
+          Ref: CodeKey
+      Environment:
+        Variables:
+          GRANTS_TABLE:
+            Ref: GrantsTable
+          MISSION_PROFILE_ARN:
+            Ref: MissionProfileArn
+          SATELLITE_ARN:
+            Ref: SatelliteArn
+          NORAD_ID: "43013"
+          GROUND_STATION:
+            Ref: GroundStationName
+          GROUND_STATIONS:
+            Fn::If:
+              - HasExtraStations
+              - Fn::Sub: "${GroundStationName},${AdditionalGroundStations}"
+              - Ref: GroundStationName
+          MAX_CONTACT_SECONDS:
+            Ref: MaxContactSeconds
+          MAX_PENDING_CONTACTS:
+            Ref: MaxPendingContacts
+          RECEIVER_INSTANCE_ID:
+            Ref: ReceiverInstanceId
+          SCHEDULER_ROLE_ARN:
+            Ref: SchedulerRoleArn
+          SCHEDULER_GROUP:
+            Ref: ScheduleGroupName
+
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: AgentCore Gateway calls the tools Lambda. Nothing else.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+      Policies:
+        - PolicyName: invoke-tools
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  Fn::GetAtt: [ToolFunction, Arn]
+
+  AgentPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach to the profile the AGENT runs as. It can plan and call the Gateway. It cannot reserve or write grants.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CallTheGateway
+            Effect: Allow
+            Action: bedrock-agentcore:InvokeGateway
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/*"
+          - Sid: PlanAndRead
+            Effect: Allow
+            Action:
+              - groundstation:ListContacts
+              - groundstation:ListSatellites
+              - ec2:DescribeInstances
+            Resource: "*"
+          - Sid: ReadTheMissionProfile
+            Effect: Allow
+            Action: groundstation:GetMissionProfile
+            Resource:
+              Ref: MissionProfileArn
+          - Sid: DescribeContacts
+            Effect: Allow
+            Action: groundstation:DescribeContact
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:contact/*"
+          - Sid: NeverReserveCancelOrWriteGrants
+            Effect: Deny
+            Action:
+              - groundstation:ReserveContact
+              - groundstation:CancelContact
+              - dynamodb:PutItem
+              - dynamodb:UpdateItem
+              - dynamodb:DeleteItem
+            Resource: "*"
+
+  ApproverPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach to the PERSON's own profile (ORBITS_APPROVER_PROFILE). It can only write grants.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: WriteGrants
+            Effect: Allow
+            Action: dynamodb:PutItem
+            Resource:
+              Fn::GetAtt: [GrantsTable, Arn]
+
+Outputs:
+  GrantsTableName:
+    Description: Set as ORBITS_GRANTS_TABLE.
+    Value:
+      Ref: GrantsTable
+  ToolFunctionArn:
+    Description: The Lambda target for the Gateway.
+    Value:
+      Fn::GetAtt: [ToolFunction, Arn]
+  GatewayRoleArn:
+    Description: The role to give the Gateway when you create it.
+    Value:
+      Fn::GetAtt: [GatewayRole, Arn]
+  AgentPolicyArn:
+    Description: Attach to the profile the agent runs as.
+    Value:
+      Ref: AgentPolicy
+  ApproverPolicyArn:
+    Description: Attach to your own profile (the one that types the approval code).
+    Value:
+      Ref: ApproverPolicy

@@ -3,15 +3,52 @@
 from __future__ import annotations
 
 import ipaddress
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import NoReturn
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
 from .network import SourceRegistry, Transport, TransportRequest, address_is_public
 from .parser import FeedAuditEntry, FeedRejected, parse_feed
 from .tle import TLE
+
+TRANSIENT_FEED_REASONS = frozenset({"secure transport failed", "DNS resolution failed"})
+
+
+def fetch_with_retry(
+    fetcher: object,
+    url: str,
+    *,
+    attempts: int = 3,
+    delay_seconds: float = 1.0,
+    backoff: float = 2.0,
+    sleep: Callable[[float], None] | None = None,
+    on_retry: Callable[[int, int, float, Exception], None] | None = None,
+) -> Any:
+    """Fetch one URL, retrying only transient network failures.
+
+    Policy, validation and content failures are never retried. ``on_retry``
+    receives the failed attempt number, total attempts, delay and exception.
+    """
+    if attempts < 1:
+        raise ValueError("attempts must be at least 1")
+    pause = sleep or time.sleep
+    for attempt in range(1, attempts + 1):
+        try:
+            return fetcher.fetch(url)  # type: ignore[attr-defined]
+        except Exception as exc:
+            transient = isinstance(exc, (TimeoutError, OSError)) or (
+                isinstance(exc, FeedRejected) and exc.reason in TRANSIENT_FEED_REASONS
+            )
+            if attempt >= attempts or not transient:
+                raise
+            delay = delay_seconds * (backoff ** (attempt - 1))
+            if on_retry is not None:
+                on_retry(attempt, attempts, delay, exc)
+            pause(delay)
+    raise AssertionError("unreachable")
 
 
 @dataclass(frozen=True)
