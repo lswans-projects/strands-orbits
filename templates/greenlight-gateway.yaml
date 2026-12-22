@@ -55,6 +55,10 @@ Parameters:
     Type: String
     Default: strands-orbits
     AllowedPattern: "^[A-Za-z0-9._-]{1,64}$"
+  TrustedPrincipalArn:
+    Type: String
+    Description: IAM role or user ARN allowed to assume the agent and approver roles (your administrator principal).
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/[\\w+=,.@/-]+$"
 
 Rules:
   ReceiverNeedsSchedulerRole:
@@ -290,7 +294,9 @@ Resources:
         Statement:
           - Sid: CallTheGateway
             Effect: Allow
-            Action: bedrock-agentcore:InvokeGateway
+            Action:
+              - bedrock-agentcore:InvokeGateway
+              - bedrock-agentcore:GetGateway
             Resource:
               Fn::Sub: "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/*"
           - Sid: PlanAndRead
@@ -333,6 +339,46 @@ Resources:
             Resource:
               Fn::GetAtt: [GrantsTable, Arn]
 
+  AgentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Runs strands-orbits. Plans, calls the Gateway and Bedrock; cannot reserve directly or write grants.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS:
+                Ref: TrustedPrincipalArn
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Ref: AgentPolicy
+      Policies:
+        - PolicyName: invoke-bedrock-model
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: "*"
+
+  ApproverRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: The person who types the approval code. Can only write grants.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS:
+                Ref: TrustedPrincipalArn
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Ref: ApproverPolicy
+
 Outputs:
   GrantsTableName:
     Description: Set as ORBITS_GRANTS_TABLE.
@@ -354,3 +400,11 @@ Outputs:
     Description: Attach to your own profile (the one that types the approval code).
     Value:
       Ref: ApproverPolicy
+  AgentRoleArn:
+    Description: Use as the agent profile's role.
+    Value:
+      Fn::GetAtt: [AgentRole, Arn]
+  ApproverRoleArn:
+    Description: Use as the approver profile's role.
+    Value:
+      Fn::GetAtt: [ApproverRole, Arn]
