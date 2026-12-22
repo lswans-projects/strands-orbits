@@ -817,6 +817,9 @@ class ContactTasker:
                 except json.JSONDecodeError:
                     output = {}
                 geonemo = output.get("geonemo") if isinstance(output, dict) else None
+                if not isinstance(geonemo, dict) and isinstance(output, dict):
+                    detail = output.get("detail")
+                    geonemo = detail.get("geonemo") if isinstance(detail, dict) else None
                 if isinstance(geonemo, dict):
                     result["geonemo"] = geonemo
                     gkb = geonemo.get("gkb") if isinstance(geonemo.get("gkb"), dict) else {}

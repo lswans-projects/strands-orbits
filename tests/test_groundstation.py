@@ -451,10 +451,10 @@ class StatusTest(unittest.TestCase):
         tasker, clients, _a = make_tasker(FakeGroundStation(), cfg=settings())
         clients.stepfunctions.describe_execution = lambda **_kw: {
             "input": json.dumps({"contactId": CONTACT_ID}),
-            "output": json.dumps({"geonemo": {"gkb": {
+            "output": json.dumps({"detail": {"geonemo": {"gkb": {
                 "status": "PUBLISHED",
                 "response": json.dumps({"artifact_id": "gkb_TEST", "console": "/gkb/gkb_TEST"}),
-            }}}),
+            }}}}),
         }
         out = tasker.status(CONTACT_ID)
         self.assertEqual(out["pipeline"]["gkb_console"], "/gkb/gkb_TEST")
