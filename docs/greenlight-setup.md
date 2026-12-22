@@ -40,8 +40,13 @@ This writes a choice file and nothing else. Until step 8, the agent refuses to s
 
 ```
 strands-orbits greenlight package --out orbits-gateway-tools.zip
+strands-orbits greenlight create-bucket --bucket YOUR-BUCKET --profile APPROVER-PROFILE --region us-east-2
 aws s3 cp orbits-gateway-tools.zip s3://YOUR-BUCKET/orbits-gateway-tools.zip --profile APPROVER-PROFILE --region us-east-2
 ```
+
+`create-bucket` needs a globally unique bucket name. It creates the bucket in `APPROVER-PROFILE`'s account
+with public access blocked, SSE-S3 encryption, versioning and bucket-owner-enforced ownership. It reuses the
+bucket if that profile already owns it. It does not upload the zip.
 
 ## 3. Find the satellite ARN
 

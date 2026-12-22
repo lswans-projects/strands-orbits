@@ -66,6 +66,10 @@ def _parser() -> argparse.ArgumentParser:
     guard_sub = guard.add_subparsers(dest="greenlight_command", required=True)
     package = guard_sub.add_parser("package", help="write the Lambda zip for the Gateway tools")
     package.add_argument("--out", default="orbits-gateway-tools.zip", metavar="FILE")
+    bucket = guard_sub.add_parser("create-bucket", help="create and secure the S3 bucket for the Lambda zip")
+    bucket.add_argument("--bucket", required=True, metavar="NAME", help="new S3 bucket name")
+    bucket.add_argument("--profile", metavar="PROFILE", help="AWS profile (default: saved approver/profile)")
+    bucket.add_argument("--region", metavar="REGION", help="AWS Region (default: saved region or us-east-2)")
     target = guard_sub.add_parser("target-config", help="print the Gateway target JSON for the Lambda")
     target.add_argument("--lambda-arn", required=True, metavar="ARN")
     mcp = sub.add_parser("mcp", help="run one of the three MCP servers (tasking, geoprocessing, orchestration)")
@@ -423,6 +427,23 @@ _LAMBDA_ARN = re.compile(r"^arn:aws[a-z-]*:lambda:[a-z0-9-]+:\d{12}:function:[\w
 
 def _cmd_greenlight(args: argparse.Namespace, out: Any) -> int:
     import zipfile
+
+    if args.greenlight_command == "create-bucket":
+        from . import awssetup
+        from .greenlight_bucket import create_code_bucket
+
+        saved = awssetup.from_environment()
+        profile = args.profile or saved.approver_profile or saved.profile
+        region = args.region or saved.region or "us-east-2"
+        result = create_code_bucket(args.bucket, profile=profile, region=region)
+        state = "Created" if result["created"] else "Using existing"
+        print(f"{state} private encrypted bucket s3://{result['bucket']} in {result['region']}.", file=out)
+        print(
+            f"Upload with: aws s3 cp orbits-gateway-tools.zip s3://{result['bucket']}/orbits-gateway-tools.zip "
+            f"--profile {profile} --region {result['region']}",
+            file=out,
+        )
+        return 0
 
     if args.greenlight_command == "target-config":
         from .gateway_lambda import TOOL_SCHEMA
