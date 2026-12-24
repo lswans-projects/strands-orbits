@@ -62,6 +62,7 @@ Downlink only: nothing here can send a command to a satellite. Third-party vendo
 |---|---|---|
 | `geonemo_status` | is a GeoNeMo reachable, which collections | read |
 | `geonemo_search`, `geonemo_get_record`, `geonemo_list_layers` | read the catalog | read |
+| `geonemo_inspect`, `geonemo_preview`, `geonemo_window` | describe a picture, or save a preview or a window | read |
 | `export_stac_item` | add one pass to GeoNeMo from its STAC item (S3 in an allowed bucket, or a file in the working folder) | write, safe to repeat |
 | `export_record` | add one record: id, text, optional geometry and metadata | write, safe to repeat |
 

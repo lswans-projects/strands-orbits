@@ -4,8 +4,33 @@ AWS Ground Station books antenna time for a satellite you operate. It cannot ord
 To photograph a chosen place you call an imagery vendor's own tasking API (Planet, Vantor, SkyFi and others). See
 [SATELLITE_VENDORS.md](SATELLITE_VENDORS.md) for what each offers and what has not been checked.
 
-strands-orbits ships the **contract and the safety desk**, not vendor code. Vendor code would need paid keys to test, so it
-lives in a plug-in you write and own.
+strands-orbits ships the **contract and the safety desk**. SkyFi is the one vendor included
+(`src/strands_orbits/skyfi.py`). Any other vendor is a plug-in you write and own.
+
+## SkyFi
+
+SkyFi's MCP server is [https://mcp.skyfi.com/mcp](https://mcp.skyfi.com/mcp). Sign in there once and put the access
+token in `ORBITS_SKYFI_TOKEN`, or run `strands-orbits skyfi login` and sign in in the browser. The bucket defaults to `ORBITS_PIPELINE_BUCKET`. The prefix defaults to
+`<ORBITS_PIPELINE_OUTPUT_PREFIX>skyfi/`. The chat tools are `skyfi_quote`, `skyfi_order` and `skyfi_order_status`.
+
+```
+export ORBITS_SKYFI_TOKEN="$(cat $HOME/.config/strands-orbits/skyfi-token)"
+export ORBITS_SKYFI_BUCKET="<pipeline-data-bucket>"
+export ORBITS_SKYFI_PREFIX="managed-demod/workshop-pipeline/skyfi/"
+export ORBITS_IMAGERY_MAX_USD=250
+strands-orbits mcp tasking --http 8765
+```
+
+`quote_imagery` calls `skyfi_validate_tasking_order` and does not charge. `order_imagery` calls
+`skyfi_place_tasking_order` only after the typed code. Delivery is `S3_SERVICE_ACCOUNT`: SkyFi writes with its own
+identity, into `s3://<bucket>/<prefix><order-key>/`. The STAC item is written to `item_stac.json` in that folder, which
+`export_stac_item` registers in GeoNeMo. Allow SkyFi's identity `s3:PutObject` on the prefix. SkyFi has no cancel tool.
+
+The token file is mode 0600. Create it empty, then paste the token in your own editor:
+
+```
+install -m 600 /dev/null $HOME/.config/strands-orbits/skyfi-token
+```
 
 ## The flow
 

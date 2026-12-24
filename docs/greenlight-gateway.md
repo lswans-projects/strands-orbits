@@ -82,6 +82,6 @@ The Lambda stays the real check. Greenlight is the outside wall and the audit re
 
 ## Opt-in principle
 
-Greenlight is an optional feature, off by default (`strands-orbits features`). A plain install never
-creates a cloud resource. The deploy scripts are separate commands the user runs on purpose, each
-documented with its cost and a matching teardown. Nothing in the package calls a deploy for the user.
+Greenlight is an optional feature, off by default (`strands-orbits features`). The package does not deploy
+Greenlight itself: its deploy scripts are separate commands the user runs on purpose, each documented with its
+cost and a matching teardown.

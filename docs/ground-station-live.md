@@ -1,5 +1,9 @@
 # Live Ground Station tasking
 
+> **Confirmed data destination.** Every reservation needs one: an existing S3 recording bucket
+> (`aws-groundstation-*` with a delivery role), or a running, SSM-online EC2 receiver. S3 alone is enough.
+> Otherwise the tasker and the Greenlight Lambda refuse the contact and nothing is reserved.
+
 Plan a real AWS Ground Station downlink of NOAA-20 / JPSS-1 (VIIRS direct broadcast) over a region, reserve it after you approve, and follow it to a GeoNeMo record and GeoTIFF layer.
 
 This is opt-in and separate from the simulation. It is not FedRAMP-authorized, ITAR-certified, or production-ready. It uses public-broadcast data only.
@@ -13,7 +17,7 @@ This is opt-in and separate from the simulation. It is not FedRAMP-authorized, I
 | Reserve one downlink contact after you type a one-time code on the terminal | Reserve without that code. The model cannot answer the prompt |
 | Start and stop the receiver around the contact (EventBridge Scheduler) | Touch any other instance |
 | Cancel contacts that carry its own tags | Cancel anyone else's contacts |
-| Report the contact, receiver, pipeline run and GeoNeMo record | Demodulate. AWS managed demodulation and your receiver do that |
+| Report the contact, receiver, pipeline run and GeoNeMo record | Demodulate in this package. The managed demod receiver does that |
 
 ## Safety checks, in code
 
@@ -26,7 +30,9 @@ This is opt-in and separate from the simulation. It is not FedRAMP-authorized, I
 
 ## Set up
 
-1. Deploy the downlink-only mission profile and a receiver (your own stacks). This module needs the mission profile ARN and the receiver instance id.
+1. Run `strands-orbits setup`. EC2 managed demodulation is on by default, so setup deploys the receiver,
+   mission profile, and dataflow endpoint, then saves the mission profile ARN. Use
+   `--no-deploy-managed-demod` to skip this and use your own stacks.
 2. Deploy the permissions:
 
    ```bash
@@ -47,7 +53,7 @@ This is opt-in and separate from the simulation. It is not FedRAMP-authorized, I
    | `ORBITS_GS_RECEIVER_INSTANCE_ID`, `ORBITS_GS_SCHEDULER_ROLE_ARN` | Set together. Enables receiver start and stop |
    | `ORBITS_GS_PIPELINE_RULE`, `ORBITS_GS_PIPELINE_STATE_MACHINE_ARN` | Optional. Enable the rule on request, and read runs |
    | `ORBITS_GS_GEONEMO_URL`, `ORBITS_GS_GEONEMO_TOKEN` | Optional. A loopback GeoNeMo API (an SSM port forward) for `status` |
-   | `ORBITS_GS_GEONEMO_MCP_URL` | Optional. Gives the chat four read-only GeoNeMo tools |
+   | `ORBITS_GS_GEONEMO_MCP_URL` | Optional. Gives the chat every GeoNeMo MCP tool, plus skills |
    | `ORBITS_MODEL_ID` | Optional Bedrock model id for the chat |
 
 4. Run `orbits-chat`.
@@ -110,3 +116,18 @@ strands-orbits plan --region=-125,42,-120,47 --hours 36
 `~/.config/strands-orbits/aws.toml` (mode 0600). No credentials are saved. Shell variables still win.
 Live tasking is blocked until that profile works and the mission profile is set. See
 [features.md](features.md) and `strands-orbits skill show setup`.
+
+## Receiver networking and recordings
+
+The EC2 receiver reaches SSM and S3 through VPC endpoints by default (`CreateVpcEndpoints=Yes`). This works in
+private subnets, in accounts that turn on VPC Block Public Access, and in GovCloud. It costs about $22 a month for
+the three interface endpoints. Set `CreateVpcEndpoints=No` only if the subnet has working internet access. The stack
+then adds an Elastic IP (about $3.65 a month) instead.
+
+Before any contact is reserved, run `AWS_PROFILE=<admin profile> strands-orbits managed-demod verify`. It starts the
+receiver, waits for SSM, checks the capture service, stops the receiver, and records a 24-hour proof that Greenlight
+requires.
+
+The S3 recording on the mission profile stores raw digital IF samples (UDP 4991). It is an archive. The pipeline
+decapsulates demodulated frames from the EC2 receiver (UDP 50000), so it cannot process the S3 recording without a
+demodulator.

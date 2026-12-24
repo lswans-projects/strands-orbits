@@ -19,6 +19,15 @@ The tools are `contacts___check_authorization`, `contacts___reserve_contact` and
 
 10. `cancel_contact` may cancel only a contact this system reserved.
 
+## Managed demod receiver
+
+13. Every contact needs one designated managed demod receiver (an EC2 instance). The tool fixes it. The agent never supplies it.
+14. `check_authorization` returns `authorized: false` and `receiver_ready: false` unless the receiver passed a toggle test in the last 24 hours. The toggle test starts the receiver, waits until it is SSM-online, checks that the capture service is active, then stops it. A person runs it with `strands-orbits managed-demod verify`.
+15. A contact must start at least 40 minutes from now, so the receiver has time to start and be checked.
+16. `reserve_contact` must schedule a receiver start at least 15 minutes before the pre-pass, a receiver stop after the contact, and a health check 10 minutes before the contact. If any of the three cannot be scheduled, the contact is cancelled.
+17. The health check cancels the contact if the receiver is not running and SSM-online.
+18. The agent must never start, stop or change the receiver or its schedules.
+
 ## What the agent must never do
 
 11. It must never reserve a contact on its own authority. A person approves each window on the terminal.

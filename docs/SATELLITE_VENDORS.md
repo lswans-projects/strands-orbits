@@ -12,7 +12,7 @@ else's imager. To get new pictures of a chosen place, order from an imagery vend
 |---|---|---|
 | Planet Labs | Yes, [Tasking API](https://docs.planet.com/develop/apis/tasking/) (Pelican and SkySat, by contract). Flexible tasking and assured tasking. | Not found |
 | Vantor (formerly Maxar) | Yes, [WorldView 2D Tasking API](https://developers.maxar.com/docs/tasking/guides/tasking-guide) and [WorldView radar tasking](https://developers.maxar.com/docs/tasking/guides/radar-guide) | Not found |
-| SkyFi | Yes, [SkyFi API](https://skyfi.com/en/api): search, task and deliver from many providers, no contract | Not found |
+| SkyFi | Yes. strands-orbits calls [SkyFi MCP](https://mcp.skyfi.com/mcp): validate, then order into your pipeline bucket | Not found |
 
 "Not found" means no sign of a Ground Station link in the pages checked. It is not proof that none exists.
 

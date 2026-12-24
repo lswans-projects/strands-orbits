@@ -19,7 +19,7 @@ agent --authorize--> you type the code --> grant written with YOUR credentials
 agent --check / reserve--> Gateway (policy engine) --> Lambda --> uses the grant once --> Ground Station
 ```
 
-Nothing in the Python package deploys any of this. You run each command yourself. Every command below is plain AWS CLI.
+Nothing in the Python package deploys Greenlight. You run each command yourself. Every command below is plain AWS CLI.
 Replace the words in CAPITALS with your own values. The commands use `--region us-east-2`; keep one Region throughout.
 
 ## Before you start

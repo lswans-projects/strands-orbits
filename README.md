@@ -155,7 +155,7 @@ This project is **not FedRAMP-authorized, ITAR-certified, production-ready, or f
 - The schema tests use local PostgreSQL. No Aurora branch was created or tested by the agent. Views plus column grants are the default; Aurora masking behavior still needs branch verification.
 - The identity layer uses a demo HMAC signer. It does not prove a real person's status, MFA, or vetting. Replace it with a vetted IdP before any real use.
 - The command gate and command service are in-process simulation checks, not a network security boundary. The Greenlight hook is local process control, not an AgentCore Gateway, Strands Box, or MCP integration.
-- In simulation, contact windows are simulated and must be marked `verified` before use. In live mode windows come from AWS `ListContacts` (an external source). No demodulation is implemented here: AWS managed demodulation and a receiver outside this package do that.
+- In simulation, contact windows are simulated and must be marked `verified` before use. In live mode windows come from AWS `ListContacts` (an external source). The managed demod feature deploys an AWS managed demodulation receiver; the default templates do not demodulate.
 - The local egress guard and flow-log entries are test doubles. A deployment still needs Network Firewall, VPC flow logs, VPC endpoints, private subnets, and a private feed bucket.
 - Local eval coverage is mapped in [docs/eval-status.md](docs/eval-status.md). Local tests do not satisfy the release rule for Aurora, deployed network controls, external identity, or external Greenlight.
 
@@ -219,14 +219,14 @@ You: "downlink a VIIRS pass over Ohio and southern Michigan tomorrow." The agent
 
 ## Native CloudFormation templates
 
-`templates/aurora-serverless.yaml` defines a private, encrypted Aurora PostgreSQL Serverless v2 cluster with a managed Secrets Manager password, TLS enforcement, and a 24-hour auto-pause. `templates/ground-station-contact.yaml` defines a downlink-only Ground Station mission profile with a private dataflow endpoint. Both are linted locally with cfn-lint. They are not deployed by the agent.
+`templates/aurora-serverless.yaml` defines a private, encrypted Aurora PostgreSQL Serverless v2 cluster with a managed Secrets Manager password, TLS enforcement, and a 24-hour auto-pause. `templates/ground-station-contact.yaml` defines a downlink-only Ground Station mission profile with a private dataflow endpoint. Both are linted locally with cfn-lint. They are not deployed by the agent; `templates/managed-demod.yaml` is deployed by setup when the managed demod feature is on.
 
 ```bash
 hatch run test tests/test_templates.py
 cfn-lint templates/aurora-serverless.yaml templates/ground-station-contact.yaml templates/ground-station-tasking.yaml
 ```
 
-See [templates/README.md](templates/README.md) for parameters and limits. The Ground Station template does not demodulate, decode, record, uplink, or command a satellite.
+See [templates/README.md](templates/README.md) for parameters and limits. `templates/ground-station-contact.yaml` does not demodulate, decode, record, uplink, or command a satellite. `templates/managed-demod.yaml` deploys the EC2 managed demod receiver and its mission profile.
 - The Greenlight backstop is not yet integrated. Tool-level denial must exist before any command send path is added.
 
 The AWS notes above are point-in-time guidance, not legal or compliance advice. See the [AWS FedRAMP guide](https://docs.aws.amazon.com/fedramp/latest/userguide/introduction.html) and verify current AWS guidance before building on this pattern.

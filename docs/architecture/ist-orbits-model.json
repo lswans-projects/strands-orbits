@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "IST planner + Strands Orbits gate",
+    "description": "IST plans collections and downlinks in batch (Lambda, SQS, DynamoDB). A one-way adapter turns each schedule row into an Orbits Task. Every Task passes the CommandGate and a named human approval, then goes to a SIMULATED tasking API. The satellite digital twin changes only after a confirmed success. Orbits-side nodes marked 'proposed' are not built. No path reaches a real satellite.",
+    "project": "ist-orbits",
+    "sources": [{"type": "terraform", "origin": "code", "path": "intelligent-satellite-tasking/*.tf", "scannedAt": "2026-12-09T00:00:00Z"}, {"type": "docs", "origin": "code", "path": "strands-orbits/docs/ist-adapter-requirements.md", "scannedAt": "2026-12-09T00:00:00Z"}],
+    "changelog": [{"date": "2026-12-09", "summary": "Created by hand from IST Terraform/docs and Orbits requirements"}, {"date": "2026-12-09", "summary": "Recorded GovCloud findings: Ground Station has no us-gov endpoint; Aurora auto-pause unavailable; AgentCore is us-gov-west-1 only"}]
+  },
+  "groups": [
+    {"id": "cloud", "type": "aws-cloud", "label": "AWS Cloud"},
+    {"id": "acct", "type": "account", "label": "Mission account (simulated GovCloud)", "parent": "cloud"},
+    {"id": "region", "type": "region", "label": "Region", "parent": "acct"},
+    {"id": "ist", "type": "stack", "label": "IST planner (Terraform, batch)", "parent": "region"},
+    {"id": "orbits", "type": "stack", "label": "Orbits gate (proposed deployment)", "parent": "region"},
+    {"id": "outside", "type": "external", "label": "Outside the boundary"}
+  ],
+  "nodes": [
+    {"id": "operator", "service": "users", "label": "Mission planner", "kind": "US person, verified"},
+    {"id": "approver", "service": "users", "label": "Human approver", "kind": "Named, signs each maneuver"},
+
+    {"id": "ist-api", "service": "apigateway", "label": "IST API", "kind": "REST API, API key", "group": "ist", "description": "POST /ScheduleManager. IST security notes list request validation as pending."},
+    {"id": "ist-orch", "service": "lambda", "label": "Schedule orchestrator", "kind": "Lambda", "group": "ist"},
+    {"id": "ist-q", "service": "sqs", "label": "Schedule queue", "kind": "SQS FIFO", "group": "ist"},
+    {"id": "ist-sched", "service": "lambda", "label": "Schedule spacecraft", "kind": "Lambda, greedy or CP-SAT", "group": "ist"},
+    {"id": "ist-vis", "service": "dynamodb", "label": "Visibility windows", "kind": "DynamoDB table", "group": "ist"},
+    {"id": "ist-rows", "service": "dynamodb", "label": "Schedule results", "kind": "DynamoDB table", "group": "ist", "description": "Activity rows: COLLECTION, DOWNLINK, CHARGING."},
+
+    {"id": "adapter", "service": "fargate", "label": "IST row adapter", "kind": "Orbits service (proposed)", "group": "orbits", "description": "Validates each row, skips CHARGING, builds CollectImage or DownlinkData. Holds no AWS credentials beyond a read on the rows."},
+    {"id": "agent", "service": "bedrock-agentcore", "label": "Strands agent", "kind": "AgentCore Runtime (proposed)", "group": "orbits", "description": "Read-only planning tools plus the gate tool. Cannot create approvals or clear e-stop."},
+    {"id": "model", "service": "bedrock", "label": "Foundation model", "kind": "US-only", "group": "orbits"},
+    {"id": "gs", "service": "groundstation", "label": "AWS Ground Station", "kind": "Commercial only; no GovCloud endpoint", "group": "orbits", "description": "From strands-orbits templates/ground-station-contact.yaml. AWS endpoint tables list no us-gov-* Region for Ground Station. Commercial reference only until the owner selects a GovCloud ground path. Windows reach the gate only after they are marked verified (OD-IST-3). No uplink."},
+    {"id": "gate", "service": "generic", "glyph": "GATE", "label": "CommandGate + Greenlight", "kind": "Checks before send", "group": "orbits", "description": "Manifest, keep-out, power, banned list, conflict hold, e-stop, link state, approval bound to task digest."},
+    {"id": "tasking", "service": "generic", "glyph": "SIM", "label": "Simulated tasking API", "kind": "SimulatedTaskingAPI", "group": "orbits", "description": "Light-time, drops, contact windows. No real client ships."},
+    {"id": "twin", "service": "aurora", "label": "Satellite twin + audit", "kind": "Aurora PostgreSQL, masked views", "group": "orbits", "description": "Status changes only on confirmed success. Untagged data is treated as ITAR. GovCloud needs min 0.5 ACU; auto-pause is unavailable."},
+    {"id": "idp", "service": "cognito", "label": "Identity", "kind": "Vetted IdP, US-person claim", "group": "orbits"},
+    {"id": "audit", "service": "cloudtrail", "label": "Audit log", "kind": "Metadata only", "group": "orbits"},
+
+    {"id": "real", "service": "external", "label": "Real satellite", "kind": "BLOCKED in version 1", "group": "outside"}
+  ],
+  "edges": [
+    {"from": "operator", "to": "ist-api", "kind": "sync", "label": "scenario + demand"},
+    {"from": "ist-api", "to": "ist-orch", "kind": "sync", "label": "invoke"},
+    {"from": "ist-orch", "to": "ist-q", "kind": "async", "label": "job per spacecraft"},
+    {"from": "ist-q", "to": "ist-sched", "kind": "async", "label": "triggers"},
+    {"from": "ist-vis", "to": "ist-sched", "kind": "data", "label": "windows"},
+    {"from": "ist-sched", "to": "ist-rows", "kind": "data", "label": "writes activities"},
+
+    {"from": "ist-rows", "to": "adapter", "kind": "data", "label": "read rows (one way)"},
+    {"from": "operator", "to": "idp", "kind": "sync", "label": "sign in"},
+    {"from": "idp", "to": "agent", "kind": "sync", "label": "verified token"},
+    {"from": "agent", "to": "model", "kind": "sync", "label": "reasoning"},
+    {"from": "agent", "to": "adapter", "kind": "sync", "label": "adapt plan"},
+    {"from": "adapter", "to": "gate", "kind": "sync", "label": "Task per row"},
+    {"from": "approver", "to": "gate", "kind": "sync", "label": "approval (digest)"},
+    {"from": "gs", "to": "gate", "kind": "data", "label": "verified windows"},
+    {"from": "real", "to": "gs", "kind": "network", "label": "RF downlink"},
+    {"from": "gate", "to": "tasking", "kind": "sync", "label": "only if approved"},
+    {"from": "tasking", "to": "twin", "kind": "data", "label": "confirmed: apply"},
+    {"from": "gate", "to": "audit", "kind": "async", "label": "decisions"},
+    {"from": "twin", "to": "agent", "kind": "data", "label": "status (read)"},
+    {"from": "tasking", "to": "real", "kind": "network", "label": "NO PATH in v1", "description": "Live commands are blocked while ORBITS_GROUND_STATION_MODE is sim."}
+  ],
+  "layout": {"direction": "LR", "hiddenEdgeKinds": ["permission"]}
+}
