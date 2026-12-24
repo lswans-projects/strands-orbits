@@ -13,12 +13,12 @@ from strands_orbits import cli, features
 
 
 class FeatureFileTest(unittest.TestCase):
-    def test_no_file_means_the_free_defaults(self) -> None:
+    def test_no_file_means_the_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            self.assertEqual(features.load_enabled(Path(folder) / "none.toml"), {"basilisk", "aws"})
+            self.assertEqual(features.load_enabled(Path(folder) / "none.toml"), {"basilisk", "aws", "managed_demod"})
 
-    def test_defaults_are_never_paid(self) -> None:
-        self.assertFalse([f.id for f in features.FEATURES if f.default_on and f.paid])
+    def test_only_managed_demod_is_a_paid_default(self) -> None:
+        self.assertEqual([f.id for f in features.FEATURES if f.default_on and f.paid], ["managed_demod"])
 
     def test_an_empty_saved_choice_turns_the_defaults_off(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -36,7 +36,7 @@ class FeatureFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.toml"
             path.write_text("enabled = [\n", encoding="utf-8")
-            self.assertEqual(features.load_enabled(path), {"basilisk", "aws"})
+            self.assertEqual(features.load_enabled(path), {"basilisk", "aws", "managed_demod"})
             path.write_text('enabled = ["nope", "greenlight", 5, "geo"]\n', encoding="utf-8")
             self.assertEqual(features.load_enabled(path), {"greenlight"})
 
@@ -54,6 +54,9 @@ class DependencyTest(unittest.TestCase):
         with mock.patch.dict(features._BY_ID, {"later": planned}), self.assertRaises(features.FeatureError):
             features.resolve({"later"})
 
+    def test_managed_demod_pulls_in_aws_only(self) -> None:
+        self.assertEqual(features.resolve({"managed_demod"}), {"managed_demod", "aws"})
+
     def test_greenlight_pulls_in_ground_station_and_aws(self) -> None:
         self.assertEqual(features.resolve({"greenlight"}), {"greenlight", "ground_station", "aws"})
 
@@ -70,7 +73,7 @@ class DependencyTest(unittest.TestCase):
 
     def test_only_paid_features_are_marked_paid(self) -> None:
         paid = {f.id for f in features.FEATURES if f.paid}
-        self.assertEqual(paid, {"ground_station", "greenlight"})
+        self.assertEqual(paid, {"ground_station", "greenlight", "managed_demod"})
 
 
 class EnvironmentTest(unittest.TestCase):
@@ -85,11 +88,11 @@ class EnvironmentTest(unittest.TestCase):
             features.apply_environment(chosen, path)
             self.assertEqual(chosen["ORBITS_GS_LIVE"], "false")
 
-    def test_defaults_enable_basilisk_but_never_live_tasking(self) -> None:
+    def test_defaults_enable_managed_demod_but_not_live_tasking(self) -> None:
         env: dict[str, str] = {}
         with tempfile.TemporaryDirectory() as folder:
             features.apply_environment(env, Path(folder) / "missing.toml")
-        self.assertEqual(env, {"ORBITS_ENABLE_BASILISK": "true"})
+        self.assertEqual(env, {"ORBITS_ENABLE_BASILISK": "true", "ORBITS_GS_MANAGED_DEMOD": "true"})
 
 
 class SetupCommandTest(unittest.TestCase):
@@ -105,11 +108,11 @@ class SetupCommandTest(unittest.TestCase):
             saved = (Path(folder) / "features.toml").read_text() if (Path(folder) / "features.toml").exists() else ""
         return code, out.getvalue() + "\n--SAVED--\n" + saved
 
-    def test_default_answers_keep_the_free_defaults_and_no_paid_feature(self) -> None:
+    def test_default_answers_show_managed_demod(self) -> None:
         code, text = self.run_cli(["setup"], answers=[""] * 10)
         self.assertEqual(code, 0)
-        self.assertIn('enabled = ["aws", "basilisk"]', text)
-        self.assertIn("No cloud resource was created.", text)
+        self.assertIn("EC2 managed demodulation", text)
+        self.assertIn("Setup finished", text)
 
     def test_choosing_ground_station_adds_aws_and_warns_about_cost(self) -> None:
         out = io.StringIO()

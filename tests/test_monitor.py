@@ -259,7 +259,7 @@ class AgentAndSkillTest(unittest.TestCase):
         for phase in ("preflight", "capture", "settle"):
             self.assertIn(phase, text)
         self.assertIn("Never call `start_processing` unless the plan says `auto_process` is true", text)
-        self.assertEqual(monitor_agent.skill_names(), ["monitor_downlink", "setup"])
+        self.assertEqual(monitor_agent.skill_names(), ["monitor_downlink", "purchasing", "setup"])
 
     def test_the_agent_may_start_processing_only_with_permission(self) -> None:
         self.assertNotIn("start_processing", monitor_agent.allowed_orchestration(plan()))

@@ -35,10 +35,12 @@ from urllib.parse import urlsplit
 from strands import tool
 
 from .config import _boolean, _number
+from .destination import DestinationStatus, verify_data_destination
 from .errors import ConfigError, OrbitsError
 from .fetcher import TRANSIENT_FEED_REASONS, FeedFetcher, fetch_with_retry
 from .identity import IdentityError, IdentityService
 from .parser import FeedRejected
+from .purchasing import LocalSwitch, PurchasingError, money, require_on, require_price, require_rate, warning
 from .simulation import Simulation
 from .tle import TLE
 from .viz.geodetic import ecef_to_geodetic
@@ -89,9 +91,16 @@ class GroundStationSettings:
     receiver_lead_minutes: int = 15
     receiver_stop_minutes: int = 25
     approval_ttl_seconds: int = 300
+    # What AWS Ground Station charges per contact minute, in US dollars. You set it from your own pricing.
+    # Zero means the price is unknown, and a contact with no known price is never reserved.
+    contact_rate_usd_per_minute: float = 0.0
     live: bool = False
 
     def __post_init__(self) -> None:
+        try:
+            require_rate(self.contact_rate_usd_per_minute)
+        except PurchasingError as exc:
+            raise ConfigError(str(exc)) from exc
         if not _MISSION_PROFILE_ARN.match(self.mission_profile_arn):
             raise ConfigError("mission_profile_arn must be an AWS Ground Station mission profile ARN")
         if not _STATION.match(self.ground_station):
@@ -162,6 +171,7 @@ class GroundStationSettings:
             geonemo_collection=text("ORBITS_GS_GEONEMO_COLLECTION", "groundstation-viirs"),
             max_contact_seconds=int(_number(source, "ORBITS_GS_MAX_CONTACT_SECONDS", 900)),
             max_pending_contacts=int(_number(source, "ORBITS_GS_MAX_PENDING", 3)),
+            contact_rate_usd_per_minute=float(source.get("ORBITS_GS_RATE_USD_PER_MIN", "0") or 0),
             live=_boolean(source, "ORBITS_GS_LIVE", False),
         )
 
@@ -175,6 +185,8 @@ class AwsClients:
     ec2: Any
     events: Any
     stepfunctions: Any
+    s3: Any = None
+    ssm: Any = None
 
 
 def aws_clients(region: str) -> AwsClients:
@@ -190,6 +202,8 @@ def aws_clients(region: str) -> AwsClients:
         ec2=session.client("ec2"),
         events=session.client("events"),
         stepfunctions=session.client("stepfunctions"),
+        s3=session.client("s3"),
+        ssm=session.client("ssm"),
     )
 
 
@@ -500,6 +514,7 @@ class ContactTasker:
     approver: Approver
     now: Any = field(default=lambda: datetime.now(UTC))
     audit_log: list[dict[str, Any]] = field(default_factory=list)
+    purchasing: Any = field(default_factory=LocalSwitch)
     _candidates: dict[str, _Held] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -512,12 +527,36 @@ class ContactTasker:
         if not self.settings.live:
             raise GroundStationError("live Ground Station tasking is off; set ORBITS_GS_LIVE=true to use it")
 
+    def _purchase_gate(self, minutes: float) -> float:
+        """Refuse unless the purchasing switch is on and the price is known. Returns the price in USD."""
+        try:
+            require_on(self.purchasing.status(), "a Ground Station contact")
+            # AWS meters whole minutes and rounds each contact up.
+            return require_price(self.settings.contact_rate_usd_per_minute * math.ceil(minutes - 1e-9), "this contact")
+        except PurchasingError as exc:
+            self._audit("purchase_refused", reason=str(exc))
+            raise GroundStationError(str(exc)) from exc
+
     def _profile(self) -> Mapping[str, Any]:
         profile = self.clients.groundstation.get_mission_profile(
             missionProfileId=self.settings.mission_profile_arn.rsplit("/", 1)[1]
         )
         verify_downlink_only(profile)
         return profile  # type: ignore[no-any-return]
+
+    def _destination(self, profile: Mapping[str, Any] | None = None) -> DestinationStatus:
+        return verify_data_destination(
+            self.clients.groundstation,
+            profile or self._profile(),
+            ec2=self.clients.ec2,
+            s3=getattr(self.clients, "s3", None),
+            ssm=getattr(self.clients, "ssm", None),
+            receiver_instance_id=self.settings.receiver_instance_id,
+        )
+
+    def preflight(self) -> DestinationStatus:
+        """Check that a reservation has a confirmed data destination."""
+        return self._destination()
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -629,7 +668,11 @@ class ContactTasker:
         candidate = held.candidate
         if candidate.start <= self.now() + timedelta(minutes=2):
             raise GroundStationError("contact starts too soon to reserve")
+        price = self._purchase_gate((candidate.end - candidate.start).total_seconds() / 60)
         profile = self._profile()
+        destination = self._destination(profile)
+        if not destination.confirmed:
+            raise GroundStationError(f"no confirmed data destination: {destination.detail}")
         still = [
             w
             for w in self.planner.available_windows(
@@ -668,12 +711,17 @@ class ContactTasker:
             if candidate.ground_station != self.settings.ground_station
             else ""
         )
+        basis = (
+            f"{math.ceil(minutes - 1e-9)} billed min at {money(self.settings.contact_rate_usd_per_minute)} per minute"
+        )
+        cost_line = warning("This contact", price, basis)
         summary = (
             f"Reserve a real AWS Ground Station contact (downlink only, NOAA-20 / JPSS-1).\n"
             f"Station {candidate.ground_station}, {candidate.start:%Y-%m-%d %H:%M}Z to {candidate.end:%H:%M}Z "
             f"({minutes:.1f} min), max elevation {candidate.max_elevation_deg:.0f} deg.\n"
             f"Estimated region coverage {candidate.coverage_fraction:.0%} (model estimate).\n"
-            f"This is billed by AWS Ground Station per contact minute; check current pricing.{elsewhere}\n"
+            f"{cost_line}{elsewhere}\n"
+            f"Data destination: {destination.detail}\n"
             f"{self._receiver_summary()}{rule_note}\nRequested by: {requested_by}. Request digest {digest[:16]}."
         )
         return _Review(candidate, profile, digest, code, summary, start_receiver, stop_receiver)
@@ -688,6 +736,10 @@ class ContactTasker:
         stop_receiver: datetime,
     ) -> dict[str, Any]:
         candidate, digest = review.candidate, review.digest
+        self._purchase_gate((candidate.end - candidate.start).total_seconds() / 60)  # it may have been turned off
+        destination = self._destination()
+        if not destination.confirmed:
+            raise GroundStationError(f"data destination is no longer confirmed: {destination.detail}")
         reserved = self.clients.groundstation.reserve_contact(
             missionProfileArn=self.settings.mission_profile_arn,
             satelliteArn=self.planner.satellite_arn,
@@ -884,10 +936,7 @@ def build_tasker(
 
         def retrying(attempt: int, total: int, delay: float, exc: Exception) -> None:
             reason = getattr(exc, "reason", None) or str(exc)
-            notify(
-                f"Orbit feed request failed ({reason}); retrying in {delay:g}s "
-                f"(attempt {attempt + 1}/{total})..."
-            )
+            notify(f"Orbit feed request failed ({reason}); retrying in {delay:g}s (attempt {attempt + 1}/{total})...")
 
         try:
             records = fetch_with_retry(

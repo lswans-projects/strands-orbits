@@ -224,6 +224,27 @@ class SummaryTest(unittest.TestCase):
         )
         self.assertEqual(summarize({}, {"status": "authorized"}), "approved on this terminal")
         self.assertEqual(summarize({}, "plain text"), "plain text")
+        listed = summarize(
+            {},
+            {
+                "status": "ok",
+                "days": 14,
+                "visuals": [
+                    {
+                        "n": 1,
+                        "acquired_at": "2026-09-10T07:29:00Z",
+                        "collection": "groundstation-viirs",
+                        "id": "n20_I05",
+                    },
+                ],
+            },
+        )
+        self.assertIn("Reply with a number", listed)
+        self.assertIn("1. 2026-09-10 07:29  groundstation-viirs  n20_I05", listed)
+        self.assertIn(
+            "opened http://127.0.0.1:3101",
+            summarize({}, {"status": "opened", "url": "http://127.0.0.1:3101/catalog?x=1"}),
+        )
 
 
 class ActivityTest(unittest.TestCase):

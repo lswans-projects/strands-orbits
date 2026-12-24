@@ -18,6 +18,7 @@ from tests.test_groundstation import (
     SAT_ARN,
     FakeEc2,
     FakeGroundStation,
+    FakeS3,
     FakeScheduler,
     make_tasker,
     settings,
@@ -171,12 +172,15 @@ class LambdaStationsTest(unittest.TestCase):
         "SATELLITE_ARN": SAT_ARN,
         "GROUND_STATION": "Ohio 1",
         "GROUND_STATIONS": "Ohio 1,Oregon 1",
+        "REQUIRE_MANAGED_DEMOD": "false",
+        "REQUIRE_PURCHASING_SWITCH": "false",
+        "CONTACT_RATE_USD_PER_MINUTE": "3",
     }
 
     def tools(self, store: MemoryGrants, gs: FakeGroundStation | None = None, **env: str) -> tuple[Tools, Any]:
         gs = gs or FakeGroundStation()
         with mock.patch.dict("os.environ", {**self.ENV, **env}):
-            return Tools(store, gs, FakeScheduler(), FakeEc2(), now=lambda: NOW), gs
+            return Tools(store, gs, FakeScheduler(), FakeEc2(), s3=FakeS3(), now=lambda: NOW), gs
 
     def args(self, station: str) -> dict[str, str]:
         return {"ground_station": station, "start": utc_text(OREGON), "end": utc_text(OREGON + timedelta(minutes=9))}

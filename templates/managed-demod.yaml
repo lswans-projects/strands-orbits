@@ -1,0 +1,1549 @@
+---
+# This template will setup the required resources to allow the AWS Ground Station service to stream
+# satellite contact data into your account.
+#
+# The EC2 instance setup includes:
+#  - Data Defender software which ensures bit-for-bit accuracy of the VITA49 stream.
+#
+# Other resources are:
+#  - An Elastic Network Interface which is used by the AWS Ground Station service to emit stream
+#    data into your VPC and directed at the Data Defender running on the receiver instance.
+#  - Supporting resources like security groups, limited permissions roles, etc.
+#
+# Prerequisites:
+#  - VPC with at least one private subnet and an SSH bastion host for connecting to the
+#    private instance.
+#  - SSH key used to ssh into the hosts once they are built.
+#
+
+Parameters:
+
+  CloudWatchEventActions:
+    Description: Which actions to perform for the CloudWatch event triggers before and after a contact.
+    Type: String
+    Default: "Start And Stop EC2 Receiver Instance"
+    AllowedValues:
+      - "Start EC2 Receiver Instance"
+      - "Start And Stop EC2 Receiver Instance"
+      - "None"
+
+  CreateReceiverInstance:
+    Description: Whether or not to create an EC2 receiver instance.
+    Type: String
+    Default: "Yes"
+    AllowedValues:
+      - "Yes"
+      - "No"
+
+  SubnetId:
+    Description: Subnet to launch the EC2 receiver instance in. Choose any subnet if you are not creating an EC2 receiver instance.
+    Type: AWS::EC2::Subnet::Id
+
+  VpcId:
+    Description: VPC to launch the EC2 receiver instance in. Choose any VPC if you are not creating an EC2 receiver instance.
+    Type: AWS::EC2::VPC::Id
+
+  CreateVpcEndpoints:
+    Description: Create VPC endpoints for SSM and S3 so the receiver needs no internet gateway path.
+    Type: String
+    Default: "Yes"
+    AllowedValues:
+      - "Yes"
+      - "No"
+
+  RouteTableId:
+    Description: Route table of the receiver subnet, for the S3 gateway endpoint. Leave empty to skip the S3 endpoint.
+    Type: String
+    Default: ""
+
+  ContactPostPassDurationSeconds:
+    Description: Amount of time, in seconds, after a contact ends that the Ground Station Dataflow Endpoint Group will be in a POSTPASS state. A Ground Station Dataflow Endpoint Group State Change event will be emitted when the Dataflow Endpoint Group enters and exits the POSTPASS state. Default value is 180 if field is not supplied
+    Type: Number
+    Default: "180"
+  
+  ContactPrePassDurationSeconds:
+    Description: Amount of time, in seconds, before a contact starts that the Ground Station Dataflow Endpoint Group will be in a PREPASS state. A Ground Station Dataflow Endpoint Group State Change event will be emitted when the Dataflow Endpoint Group enters and exits the PREPASS state.  Default value is 120 if field is not supplied
+    Type: Number
+    Default: "120"
+  
+  InstanceShutdownSeconds:
+    Description: Amount of time, in seconds, it takes for an EC2 receiver instance to transition to stopped state.
+    Type: Number
+    Default: "60"
+
+  CreateEC2VerificationForContacts:
+    Description: "Whether or not to set up a verification system (utilizing Lambda) of your EC2 instance(s) for contacts with SNS notification. Note: Depending on your current usage, this may incur charges."
+    Type: String
+    Default: "Yes"
+    AllowedValues:
+      - "Yes"
+      - "No"
+
+  ReceiverInstanceType:
+    Description: EC2 instance type for the managed demod receiver.
+    Type: String
+    Default: m5.4xlarge
+
+  AMIComponents:
+    Description: Select the default software that should be installed on the instance
+    Type: String
+    Default: "DDX 2.6.2 Only"
+    AllowedValues:
+      - "DDX 2.6.2 Only"
+      - "DDX 2.6.2 with qRadio 6.1.0-8"
+
+  ManagedDemodBucketName:
+    Description: Dedicated S3 bucket for managed-demodulated output from the EC2 receiver.
+    Type: String
+
+
+Conditions:
+
+  ShouldCreateInstance:
+    !Equals ["Yes", !Ref CreateReceiverInstance]
+
+  ShouldCreateVpcEndpoints: !And
+    - !Equals ["Yes", !Ref CreateReceiverInstance]
+    - !Equals ["Yes", !Ref CreateVpcEndpoints]
+
+  # The public address is only for receivers that reach AWS over an internet gateway. With VPC endpoints the
+  # receiver needs no public address, which also avoids the public IPv4 charge.
+  ShouldCreateElasticIp: !And
+    - !Equals ["Yes", !Ref CreateReceiverInstance]
+    - !Equals ["No", !Ref CreateVpcEndpoints]
+
+  ShouldCreateS3Endpoint: !And
+    - !Equals ["Yes", !Ref CreateReceiverInstance]
+    - !Equals ["Yes", !Ref CreateVpcEndpoints]
+    - !Not [!Equals ["", !Ref RouteTableId]]
+
+  ShouldStopReceiverInstance: !And
+    - !Equals ["Yes", !Ref CreateReceiverInstance]
+    - !Equals ["Start And Stop EC2 Receiver Instance", !Ref CloudWatchEventActions]
+
+  ShouldCreateStartStopLambda: !And
+    - !Equals ["Yes", !Ref CreateReceiverInstance]
+    - !Or
+      - !Equals ["Start EC2 Receiver Instance", !Ref CloudWatchEventActions]
+      - !Equals ["Start And Stop EC2 Receiver Instance", !Ref CloudWatchEventActions]
+
+  ShouldCreateEC2Verification:
+    !Equals ["Yes", !Ref CreateEC2VerificationForContacts]
+
+Resources:
+
+  # AWS Ground Station assumes this role to create/delete ENIs in your account in order to stream data.
+  DataDeliveryServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Policies:
+        - PolicyDocument:
+            Statement:
+              - Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DeleteNetworkInterface
+                  - ec2:CreateNetworkInterfacePermission
+                  - ec2:DeleteNetworkInterfacePermission
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeVpcs
+                  - ec2:DescribeSecurityGroups
+                Effect: Allow
+                Resource: '*'
+            Version: '2012-10-17'
+          PolicyName: DataDeliveryServicePolicy
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+              - groundstation.amazonaws.com
+            Action:
+            - sts:AssumeRole
+
+  # The EC2 instance assumes this role.
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Condition: ShouldCreateInstance
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: "Allow"
+            Principal:
+              Service:
+                - "ec2.amazonaws.com"
+            Action:
+              - "sts:AssumeRole"
+      Path: "/"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: ManagedDemodOutputAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: GetManagedDemodBucketLocation
+                Effect: Allow
+                Action:
+                  - s3:GetBucketLocation
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ManagedDemodBucketName}"
+              - Sid: ListManagedDemodOutputPrefix
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ManagedDemodBucketName}"
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - managed-demod
+                      - managed-demod/*
+              - Sid: ReadWriteManagedDemodOutputObjects
+                Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:GetObject
+                  - s3:ListMultipartUploadParts
+                  - s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ManagedDemodBucketName}/managed-demod/*"
+
+  # The placement group in which your EC2 instance is placed.
+  ClusterPlacementGroup:
+    Type: AWS::EC2::PlacementGroup
+    Condition: ShouldCreateInstance
+    Properties:
+      Strategy: cluster
+
+  # The instance profile for your EC2 instance.
+  GeneralInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: ShouldCreateInstance
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+
+  # The security group for your EC2 instance.
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: AWS Ground Station receiver instance security group.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: udp
+          FromPort: 55888
+          ToPort: 55888
+          SourceSecurityGroupId: !Ref DataflowEndpointSecurityGroup
+          Description: "AWS Ground Station Downlink Stream"
+
+  # The security group that the ENI created by AWS Ground Station belongs to.
+  DataflowEndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security Group for AWS Ground Station registration of Dataflow Endpoint Groups
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: udp
+          FromPort: 55888
+          ToPort: 55888
+          CidrIp: 10.0.0.0/8
+          Description: "AWS Ground Station Downlink Stream To 10/8"
+        - IpProtocol: udp
+          FromPort: 55888
+          ToPort: 55888
+          CidrIp: 172.16.0.0/12
+          Description: "AWS Ground Station Downlink Stream To 172.16/12"
+        - IpProtocol: udp
+          FromPort: 55888
+          ToPort: 55888
+          CidrIp: 192.168.0.0/16
+          Description: "AWS Ground Station Downlink Stream To 192.168/16"
+
+  # An ENI providing a fixed IP address for AWS Ground Station to connect to.
+  ReceiverInstanceNetworkInterface:
+    Type: AWS::EC2::NetworkInterface
+    Properties:
+      Description: Floating network interface providing a fixed IP address for AWS Ground Station to connect to.
+      GroupSet:
+        - !Ref InstanceSecurityGroup
+      SubnetId: !Ref SubnetId
+
+  # Attach the ENI to the EC2 instance.
+  ReceiverInstanceInterfaceAttachment:
+    Type: AWS::EC2::NetworkInterfaceAttachment
+    Condition: ShouldCreateInstance
+    Properties:
+      DeleteOnTermination: false
+      DeviceIndex: "1"
+      InstanceId: !Ref ReceiverInstance
+      NetworkInterfaceId: !Ref ReceiverInstanceNetworkInterface
+
+  # The EC2 instance that will send/receive data to/from your satellite using AWS Ground Station.
+  ReceiverInstance:
+    Type: AWS::EC2::Instance
+    Condition: ShouldCreateInstance
+    Properties:
+      DisableApiTermination: false
+      IamInstanceProfile: !Ref GeneralInstanceProfile
+      ImageId: !GetAtt AMINameRetrievalLambda.Id
+      InstanceType: !Ref ReceiverInstanceType
+      Monitoring: true
+      PlacementGroupName: !Ref ClusterPlacementGroup
+      SecurityGroupIds:
+        - Ref: InstanceSecurityGroup
+      SubnetId:
+        Ref: SubnetId
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 100
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Join [ "-" , [ "Receiver" , !Ref "AWS::StackName" ] ]
+      UserData:
+        Fn::Base64: 
+          |
+          Content-Type: multipart/mixed; boundary="==ORBITS=="
+          MIME-Version: 1.0
+
+          --==ORBITS==
+          Content-Type: text/cloud-boothook; charset="us-ascii"
+
+          #cloud-boothook
+          #!/bin/bash
+          # cloud-init removes the line above and runs the rest as a file, so it needs its own interpreter line.
+          # Runs on every boot, not only the first. Only eth0 (the interface with the public address) may
+          # carry the default route. eth1 is the Ground Station data interface and has no public address,
+          # so a default route through it sends SSM and S3 traffic nowhere. The file name sorts before the
+          # generated 70-eth1.network, so it wins for eth1.
+          mkdir -p /etc/systemd/network
+          cat > /etc/systemd/network/05-eth1-no-default-route.network << 'NETWORKD'
+          [Match]
+          Name=eth1
+
+          [Network]
+          DHCP=ipv4
+
+          [DHCPv4]
+          UseGateway=false
+          UseRoutes=false
+          RouteMetric=2048
+          NETWORKD
+          networkctl reload >/dev/null 2>&1 || true
+          networkctl reconfigure eth1 >/dev/null 2>&1 || true
+          ip route del default dev eth1 >/dev/null 2>&1 || true
+
+          --==ORBITS==
+          Content-Type: text/x-shellscript; charset="us-ascii"
+
+          #!/bin/bash
+          exec > >(tee /var/log/user-data.log|logger -t user-data -s 2>/dev/console) 2>&1
+          echo `date +'%F %R:%S'` "INFO: Logging Setup" >&2
+
+          GROUND_STATION_DIR="/opt/aws/groundstation"
+          GROUND_STATION_BIN_DIR="${GROUND_STATION_DIR}/bin"
+          STREAM_CONFIG_PATH="${GROUND_STATION_DIR}/customer_stream_config.json"
+
+          echo "Creating ${STREAM_CONFIG_PATH}"
+          cat << STREAM_CONFIG > "${STREAM_CONFIG_PATH}"
+          {
+            "ddx_streams": [
+              {
+                "streamName": "Downlink",
+                "maximumWanRate": 4000000000,
+                "lanConfigDevice": "lo",
+                "lanConfigPort": 50000,
+                "wanConfigDevice": "eth1",
+                "wanConfigPort": 55888,
+                "isUplink": false
+              }
+            ]
+          }
+          STREAM_CONFIG
+
+          echo "Waiting for Data Defender to start"
+          while netstat -lnt | awk '$4 ~ /:80$/ {exit 1}'; do sleep 10; done
+
+          # Not an unconditional python3: AL2's python3 has no `requests`. AL2023 has no
+          # /usr/bin/python at all. VERSION_ID is "2" on AL2, "2023" on AL2023.
+          OS_VERSION_ID=$([ -f /etc/os-release ] && . /etc/os-release && echo "${VERSION_ID}")
+          if [ "${OS_VERSION_ID}" = "2023" ]; then PYTHON_BIN="python3"; else PYTHON_BIN="python"; fi
+
+          # DDX answers on :80 before it will accept a stream create, so the wait above is not a
+          # sufficient readiness signal -- an early attempt fails with HTTP 400. Retry until it takes.
+          echo "Configuring Data Defender streams"
+          streams_configured=false
+          for attempt in $(seq 1 6); do
+            if ${PYTHON_BIN} "${GROUND_STATION_BIN_DIR}/configure_streams.py" --configFileName "${STREAM_CONFIG_PATH}"; then
+              streams_configured=true
+              break
+            fi
+            echo "configure_streams attempt ${attempt} failed; retrying in 10s"
+            sleep 10
+          done
+          if [ "${streams_configured}" = "true" ]; then
+            sleep 2
+            ${PYTHON_BIN} "${GROUND_STATION_BIN_DIR}/save_default_config.py"
+          else
+            echo "ERROR: configure_streams failed after ${attempt} attempts; not saving a default config"
+          fi
+
+          exit 0
+
+          --==ORBITS==--
+
+  # The receiver reaches SSM and S3 through VPC endpoints, so it needs no internet gateway path. That keeps
+  # it working where VPC Block Public Access is on, and in private subnets. Interface endpoints cost about
+  # $0.01 per hour each. Set CreateVpcEndpoints to No if the subnet already has working internet access.
+  VpcEndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: ShouldCreateVpcEndpoints
+    Properties:
+      GroupDescription: Lets the receiver reach the SSM interface endpoints over HTTPS.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref InstanceSecurityGroup
+          Description: "HTTPS from the receiver"
+
+  SsmVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ShouldCreateVpcEndpoints
+    Properties:
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.ssm"
+      VpcId: !Ref VpcId
+      SubnetIds:
+        - !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref VpcEndpointSecurityGroup
+      PrivateDnsEnabled: true
+
+  SsmMessagesVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ShouldCreateVpcEndpoints
+    Properties:
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.ssmmessages"
+      VpcId: !Ref VpcId
+      SubnetIds:
+        - !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref VpcEndpointSecurityGroup
+      PrivateDnsEnabled: true
+
+  Ec2MessagesVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ShouldCreateVpcEndpoints
+    Properties:
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.ec2messages"
+      VpcId: !Ref VpcId
+      SubnetIds:
+        - !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref VpcEndpointSecurityGroup
+      PrivateDnsEnabled: true
+
+  S3GatewayVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ShouldCreateS3Endpoint
+    Properties:
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcId: !Ref VpcId
+      RouteTableIds:
+        - !Ref RouteTableId
+
+  # Only when CreateVpcEndpoints is No. A stable public address keeps the two-ENI receiver reachable by SSM and
+  # S3 after EC2 stop/start cycles, because AWS drops the auto-assigned address when a second ENI is attached.
+  ReceiverElasticIp:
+    Type: AWS::EC2::EIP
+    Condition: ShouldCreateElasticIp
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-receiver"
+
+  # AWS::EC2::EIPAssociation cannot target an InstanceId when the instance has multiple ENIs.
+  # This Lambda discovers device index 0 and idempotently associates the stack-managed EIP.
+  ReceiverElasticIpAssociationLambdaRole:
+    Type: AWS::IAM::Role
+    Condition: ShouldCreateElasticIp
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ManageReceiverElasticIpAssociation
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:AssociateAddress
+                  - ec2:DescribeAddresses
+                  - ec2:DescribeInstances
+                Resource: "*"
+
+  ReceiverElasticIpAssociationLambda:
+    Type: AWS::Lambda::Function
+    Condition: ShouldCreateElasticIp
+    Properties:
+      Handler: index.handler
+      Runtime: python3.12
+      MemorySize: 128
+      Timeout: 60
+      Role: !GetAtt ReceiverElasticIpAssociationLambdaRole.Arn
+      Code:
+        ZipFile: |
+          import boto3
+          import cfnresponse
+
+
+          def handler(event, context):
+              allocation_id = event["ResourceProperties"]["AllocationId"]
+              instance_id = event["ResourceProperties"]["InstanceId"]
+              physical_id = f"receiver-eip-association-{instance_id}"
+
+              try:
+                  if event["RequestType"] == "Delete":
+                      cfnresponse.send(
+                          event, context, cfnresponse.SUCCESS, {}, physical_id
+                      )
+                      return
+
+                  ec2 = boto3.client("ec2")
+                  instance = ec2.describe_instances(
+                      InstanceIds=[instance_id]
+                  )["Reservations"][0]["Instances"][0]
+                  primary_eni = next(
+                      interface["NetworkInterfaceId"]
+                      for interface in instance["NetworkInterfaces"]
+                      if interface["Attachment"]["DeviceIndex"] == 0
+                  )
+                  address = ec2.describe_addresses(
+                      AllocationIds=[allocation_id]
+                  )["Addresses"][0]
+
+                  if address.get("NetworkInterfaceId") == primary_eni:
+                      association_id = address["AssociationId"]
+                  else:
+                      association_id = ec2.associate_address(
+                          AllocationId=allocation_id,
+                          NetworkInterfaceId=primary_eni,
+                          AllowReassociation=True,
+                      )["AssociationId"]
+
+                  cfnresponse.send(
+                      event,
+                      context,
+                      cfnresponse.SUCCESS,
+                      {
+                          "AssociationId": association_id,
+                          "NetworkInterfaceId": primary_eni,
+                      },
+                      physical_id,
+                  )
+              except Exception as error:
+                  cfnresponse.send(
+                      event,
+                      context,
+                      cfnresponse.FAILED,
+                      {"Error": str(error)},
+                      physical_id,
+                      reason=str(error),
+                  )
+
+  ReceiverElasticIpAssociation:
+    Type: Custom::ReceiverElasticIpAssociation
+    Condition: ShouldCreateElasticIp
+    Properties:
+      ServiceToken: !GetAtt ReceiverElasticIpAssociationLambda.Arn
+      AllocationId: !GetAtt ReceiverElasticIp.AllocationId
+      InstanceId: !Ref ReceiverInstance
+
+  S3RecordingBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "aws-groundstation-demod-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  S3RecordingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: groundstation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:config/s3-recording/*"
+      Policies:
+        - PolicyName: GroundStationS3DataDelivery
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetBucketLocation
+                Resource: !GetAtt S3RecordingBucket.Arn
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${S3RecordingBucket.Arn}/*"
+
+  # Ground Station allows one edge per source config, and S3 recording only takes digital IF. So the S3
+  # copy comes from its own digital IF antenna config, next to the demodulated stream to the receiver.
+  SnppJpssDigifAntennaConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name: !Sub "${AWS::StackName}-jpss-digif-7812MHz"
+      ConfigData:
+        AntennaDownlinkConfig:
+          SpectrumConfig:
+            CenterFrequency:
+              Value: 7812
+              Units: "MHz"
+            Polarization: "RIGHT_HAND"
+            Bandwidth:
+              Value: 30
+              Units: "MHz"
+
+  S3RecordingConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name: !Sub "${AWS::StackName}-s3-recording"
+      ConfigData:
+        S3RecordingConfig:
+          BucketArn: !GetAtt S3RecordingBucket.Arn
+          RoleArn: !GetAtt S3RecordingRole.Arn
+
+  # The AWS Ground Station Dataflow Endpoint Group that defines the endpoints that AWS Ground
+  # Station will use to send/receive data to/from your satellite.
+  DataflowEndpointGroup:
+    Type: AWS::GroundStation::DataflowEndpointGroup
+    Properties:
+      ContactPostPassDurationSeconds: !Ref ContactPostPassDurationSeconds
+      ContactPrePassDurationSeconds: !Ref ContactPrePassDurationSeconds  
+      EndpointDetails:
+        - Endpoint:
+            Name: !Join [ "-" , [ !Ref "AWS::StackName" , "Downlink" ] ]
+            Address:
+              Name: !GetAtt ReceiverInstanceNetworkInterface.PrimaryPrivateIpAddress
+              Port: 55888
+          SecurityDetails:
+            SecurityGroupIds:
+              - Ref: "DataflowEndpointSecurityGroup"
+            SubnetIds:
+              - Ref: "SubnetId"
+            RoleArn: !GetAtt DataDeliveryServiceRole.Arn
+
+
+  # The AWS Ground Station Tracking Config that defines how the antenna system will track your
+  # satellite as it moves through the sky.
+  TrackingConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name: "JPSS Managed Demod Tracking"
+      ConfigData:
+        TrackingConfig:
+          Autotrack: "PREFERRED"
+
+  # The AWS Ground Station Antenna Downlink Config that defines the frequency spectrum used to
+  # downlink data from your satellite.
+  SnppJpssDownlinkDemodDecodeAntennaConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name: "JPSS Managed Demod Decode 7812MHz"
+      ConfigData:
+        AntennaDownlinkDemodDecodeConfig:
+          SpectrumConfig:
+            CenterFrequency:
+              Value: 7812
+              Units: "MHz"
+            Polarization: "RIGHT_HAND"
+            Bandwidth:
+              Value: 30
+              Units: "MHz"
+          DemodulationConfig:
+            UnvalidatedJSON: '{
+              "type":"QPSK",
+              "qpsk":{
+                "carrierFrequencyRecovery":{
+                  "centerFrequency":{
+                    "value":7812,
+                    "units":"MHz"
+                  },
+                  "range":{
+                    "value":250,
+                    "units":"kHz"
+                  }
+                },
+                "symbolTimingRecovery":{
+                  "symbolRate":{
+                    "value":15,
+                    "units":"Msps"
+                  },
+                  "range":{
+                    "value":0.75,
+                    "units":"ksps"
+                  },
+                  "matchedFilter":{
+                    "type":"ROOT_RAISED_COSINE",
+                    "rolloffFactor":0.5
+                  }
+                }
+              }
+            }'
+          DecodeConfig:
+            UnvalidatedJSON: '{
+              "edges":[
+                {
+                  "from":"I-Ingress",
+                  "to":"IQ-Recombiner"
+                },
+                {
+                  "from":"Q-Ingress",
+                  "to":"IQ-Recombiner"
+                },
+                {
+                  "from":"IQ-Recombiner",
+                  "to":"CcsdsViterbiDecoder"
+                },
+                {
+                  "from":"CcsdsViterbiDecoder",
+                  "to":"NrzmDecoder"
+                },
+                {
+                  "from":"NrzmDecoder",
+                  "to":"UncodedFramesEgress"
+                }
+              ],
+              "nodeConfigs":{
+                "I-Ingress":{
+                  "type":"CODED_SYMBOLS_INGRESS",
+                  "codedSymbolsIngress":{
+                    "source":"I"
+                  }
+                },
+                "Q-Ingress":{
+                  "type":"CODED_SYMBOLS_INGRESS",
+                  "codedSymbolsIngress":{
+                    "source":"Q"
+                  }
+                },
+                "IQ-Recombiner":{
+                  "type":"IQ_RECOMBINER"
+                },
+                "CcsdsViterbiDecoder":{
+                  "type":"CCSDS_171_133_VITERBI_DECODER",
+                  "ccsds171133ViterbiDecoder":{
+                    "codeRate":"ONE_HALF"
+                  }
+                },
+                "NrzmDecoder":{
+                  "type":"NRZ_M_DECODER"
+                },
+                "UncodedFramesEgress":{
+                  "type":"UNCODED_FRAMES_EGRESS"
+                }
+              }
+            }'
+
+  AquaDownlinkDemodDecodeAntennaConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name: "Aqua Downlink Demod Decode Antenna Config"
+      ConfigData:
+        AntennaDownlinkDemodDecodeConfig:
+          SpectrumConfig:
+            CenterFrequency:
+              Value: 8160
+              Units: "MHz"
+            Bandwidth:
+              Value: 15
+              Units: "MHz"
+            Polarization: "RIGHT_HAND"
+          DemodulationConfig:
+            UnvalidatedJSON: '{
+              "type":"OQPSK",
+              "oqpsk":{
+                "carrierFrequencyRecovery":{
+                  "centerFrequency":{
+                    "value":8160,
+                    "units":"MHz"
+                  },
+                  "range":{
+                    "value":250,
+                    "units":"kHz"
+                  }
+                },
+                "symbolTimingRecovery":{
+                  "symbolRate":{
+                    "value":7.5,
+                    "units":"Msps"
+                  },
+                  "range":{
+                    "value":0.75,
+                    "units":"ksps"
+                  },
+                  "matchedFilter":{
+                    "type":"ROOT_RAISED_COSINE",
+                    "rolloffFactor":0.5
+                  }
+                }
+              }
+            }'
+          DecodeConfig:
+            UnvalidatedJSON: '{
+              "edges":[
+                {
+                  "from":"I-Ingress",
+                  "to":"I-NrzmDecoder"
+                },
+                {
+                  "from":"I-NrzmDecoder",
+                  "to":"IQ-Recombiner"
+                },
+                {
+                  "from":"Q-Ingress",
+                  "to":"Q-NrzmDecoder"
+                },
+                {
+                  "from":"Q-NrzmDecoder",
+                  "to":"IQ-Recombiner"
+                },
+                {
+                  "from":"IQ-Recombiner",
+                  "to":"UncodedFramesEgress"
+                }
+              ],
+              "nodeConfigs":{
+                "I-Ingress":{
+                  "type":"CODED_SYMBOLS_INGRESS",
+                  "codedSymbolsIngress":{
+                    "source":"I"
+                  }
+                },
+                "I-NrzmDecoder":{
+                  "type":"NRZ_M_DECODER"
+                },
+                "Q-Ingress":{
+                  "type":"CODED_SYMBOLS_INGRESS",
+                  "codedSymbolsIngress":{
+                    "source":"Q"
+                  }
+                },
+                "Q-NrzmDecoder":{
+                  "type":"NRZ_M_DECODER"
+                },
+                "IQ-Recombiner":{
+                  "type":"IQ_RECOMBINER"
+                },
+                "UncodedFramesEgress":{
+                  "type":"UNCODED_FRAMES_EGRESS"
+                }
+              }
+            }'
+
+  # The AWS Ground Station Dataflow Endpoint Config that defines the endpoint used to downlink data
+  # from your satellite.
+  DownlinkDemodDecodeEndpointConfig:
+    Type: AWS::GroundStation::Config
+    Properties:
+      Name: "JPSS Managed Demod EC2 Endpoint"
+      ConfigData:
+        DataflowEndpointConfig:
+          DataflowEndpointName: !Join [ "-" , [ !Ref "AWS::StackName" , "Downlink" ] ]
+          DataflowEndpointRegion: !Ref AWS::Region
+
+  # The AWS Ground Station Mission Profile that groups the above configurations to define how to
+  # uplink and downlink data to your satellite.
+  SnppJpssMissionProfile:
+    Type: AWS::GroundStation::MissionProfile
+    Properties:
+      Name: "43013 JPSS Managed Demod Ohio"
+      ContactPrePassDurationSeconds: !Ref ContactPrePassDurationSeconds
+      ContactPostPassDurationSeconds: !Ref ContactPostPassDurationSeconds
+      MinimumViableContactDurationSeconds: 180
+      TrackingConfigArn: !Ref TrackingConfig
+      DataflowEdges:
+        - !If
+          - ShouldCreateInstance
+          - Source: !Join [ "/", [ !Ref SnppJpssDownlinkDemodDecodeAntennaConfig, "UncodedFramesEgress" ] ]
+            Destination: !Ref DownlinkDemodDecodeEndpointConfig
+          - !Ref AWS::NoValue
+        - Source: !Ref SnppJpssDigifAntennaConfig
+          Destination: !Ref S3RecordingConfig
+
+  AquaMissionProfile:
+    Type: AWS::GroundStation::MissionProfile
+    Properties:
+      Name: "27424 Aqua"
+      ContactPrePassDurationSeconds: !Ref ContactPrePassDurationSeconds
+      ContactPostPassDurationSeconds: !Ref ContactPostPassDurationSeconds
+      MinimumViableContactDurationSeconds: 180
+      TrackingConfigArn: !Ref TrackingConfig
+      DataflowEdges:
+        - Source: !Join [ "/", [ !Ref AquaDownlinkDemodDecodeAntennaConfig, "UncodedFramesEgress" ] ]
+          Destination: !Ref DownlinkDemodDecodeEndpointConfig
+
+  GroundStationCloudWatchEventHandlerLambda:
+    Type: AWS::Lambda::Function
+    Condition: ShouldCreateStartStopLambda
+    Properties:
+      Handler: index.handle_cloudwatch_event
+      Runtime: python3.12
+      MemorySize: 128
+      Timeout: 300
+      Role: !GetAtt GroundStationCloudWatchEventHandlerLambdaRole.Arn
+      Environment:
+        Variables:
+          ReceiverInstance: !Ref ReceiverInstance
+          ContactPostPassDurationSeconds: !Ref ContactPostPassDurationSeconds
+          InstanceShutdownSeconds: !Ref InstanceShutdownSeconds
+          DataflowEndpointGroup: !Ref DataflowEndpointGroup
+          StartInstance: "True"
+          StopInstance: !If [ShouldStopReceiverInstance, "True", "False"]
+      Code:
+        ZipFile:
+          |
+          import json
+          import logging
+          import os
+          import time
+
+          import boto3
+
+          EC2_INSTANCE_IDS = [
+            os.environ.get("ReceiverInstance")
+          ]
+          DATAFLOW_ENDPOINT_GROUPS = [
+            os.environ.get("DataflowEndpointGroup")
+          ]
+          START_INSTANCE = os.environ.get("StartInstance", "").lower() == "true"
+          STOP_INSTANCE = os.environ.get("StopInstance", "").lower() == "true"
+
+          """
+          EC2 instances take some time to fully transition from the "stopping" to "stopped" state.
+          Instance shutdown seconds accounts for the number of seconds, on average, it takes for the EC2 Instance to transition to the "stopped" state.
+          Instance postpass seconds is the number of seconds that the instance remains running during postpass, and is calculated by subtracting 
+          postpass duration from instance shutdown seconds.
+          This allows for the instance to be completely stopped by the end of the contact, and potentially ready for a subsequent contact immediately after.
+          """
+          CONTACT_POSTPASS_SECONDS = int(os.environ.get("ContactPostPassDurationSeconds"))
+          INSTANCE_SHUTDOWN_SECONDS = int(os.environ.get("InstanceShutdownSeconds"))
+          INSTANCE_POSTPASS_SECONDS = CONTACT_POSTPASS_SECONDS - INSTANCE_SHUTDOWN_SECONDS
+
+          logger = logging.getLogger(__name__)
+          logger.setLevel(logging.INFO)
+
+
+          def handle_cloudwatch_event(lambda_event, context):
+              logger.info(f"handle_cloudwatch_event: Called with event {json.dumps(lambda_event)}")
+              ec2_resource = boto3.resource("ec2")
+
+              dataflow_endpoint_group_id = get_dataflow_endpoint_group_id(lambda_event)
+              if dataflow_endpoint_group_id not in DATAFLOW_ENDPOINT_GROUPS:
+                  logger.warn(f"This dataflow_endpoint_group_id ({dataflow_endpoint_group_id}) does does not occur in this list: {DATAFLOW_ENDPOINT_GROUPS}")
+                  return
+
+              dataflow_endpoint_group_state = get_dataflow_endpoint_group_state(lambda_event)
+              if START_INSTANCE and dataflow_endpoint_group_state == "PREPASS":
+                  handle_prepass(ec2_resource)
+              elif STOP_INSTANCE and dataflow_endpoint_group_state == "POSTPASS":
+                  handle_postpass(ec2_resource)
+              else:
+                  logger.info(f"No action defined for dataflow_endpoint_group state {dataflow_endpoint_group_state}.")
+
+
+          def get_dataflow_endpoint_group_id(lambda_event):
+              dataflow_endpoint_group_id = lambda_event.get("detail", {}).get("dataflowEndpointGroupId")
+              logger.info(f"get_dataflow_endpoint_group_id: DataflowEndpointGroupId is {dataflow_endpoint_group_id}")
+              return dataflow_endpoint_group_id
+
+
+          def get_dataflow_endpoint_group_state(lambda_event):
+              dataflow_endpoint_group_state = lambda_event.get("detail", {}).get("dataflowEndpointGroupState")
+              logger.info(f"get_dataflow_endpoint_group_state: DataflowEndpointGroup state is {dataflow_endpoint_group_state}")
+              return dataflow_endpoint_group_state
+
+
+          def handle_prepass(ec2_resource):
+              for ec2_instance_id in EC2_INSTANCE_IDS:
+                  instance = ec2_resource.Instance(ec2_instance_id)
+                  if instance.state.get("Name") == "stopping":
+                      logger.info(f"Waiting to Stop {ec2_instance_id}")
+                      instance.wait_until_stopped()
+                      logger.info(f"Instance {ec2_instance_id} has stopped.")
+                      instance.reload()
+                  if instance.state.get("Name") == "stopped":
+                      logger.info(f"Starting {ec2_instance_id}")
+                      instance.start()
+                  else:
+                      logger.warning(f"Not starting {ec2_instance_id} because its state is {instance.state}")
+
+
+          def handle_postpass(ec2_resource):
+              for ec2_instance_id in EC2_INSTANCE_IDS:
+                  instance = ec2_resource.Instance(ec2_instance_id)
+                  if instance.state.get("Name") == "running":
+                      logger.info(f"Sleeping for instance postpass duration {INSTANCE_POSTPASS_SECONDS}")
+                      time.sleep(INSTANCE_POSTPASS_SECONDS)
+                      logger.info(f"Stopping instance {ec2_instance_id}")
+                      instance.stop()
+                  else:
+                      logger.warning(f"Not stopping {ec2_instance_id} because its state is {instance.state}")
+
+  GroundStationCloudWatchEventHandlerLambdaRolePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: ShouldCreateStartStopLambda
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - ec2:StartInstances
+              - ec2:StopInstances
+            Resource:
+              - Fn::Sub:
+                - "arn:aws:ec2:${Region}:${Account}:instance/${InstanceId}"
+                - Region: !Ref AWS::Region
+                  Account: !Ref AWS::AccountId
+                  InstanceId: !Ref ReceiverInstance
+          # DescribeInstanceStatus does not allow you to specify a resource restriction, you must provide '*'
+          - Effect: Allow
+            Action:
+              - ec2:DescribeInstances
+              - ec2:DescribeInstanceStatus
+            Resource:
+              - '*'
+
+  GroundStationCloudWatchEventHandlerLambdaRole:
+    Type: AWS::IAM::Role
+    Condition: ShouldCreateStartStopLambda
+    Properties:
+      Path: '/'
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - !Ref GroundStationCloudWatchEventHandlerLambdaRolePolicy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Principal:
+            Service: lambda.amazonaws.com
+          Action:
+            - sts:AssumeRole
+
+  GroundStationCloudWatchEventRule:
+    Type: AWS::Events::Rule
+    Condition: ShouldCreateStartStopLambda
+    Properties:
+      Description: "EventRule"
+      EventPattern:
+        source:
+          - "aws.groundstation"
+        detail-type:
+          - "Ground Station Dataflow Endpoint Group State Change"
+        detail:
+          dataflowEndpointGroupId:
+            - !Ref DataflowEndpointGroup
+      State: "ENABLED"
+      Targets:
+        - Arn: !GetAtt GroundStationCloudWatchEventHandlerLambda.Arn
+          Id: "CloudWatchEventHandler"
+
+  PermissionForGroundStationCloudWatchEventsToInvokeLambda:
+    Type: AWS::Lambda::Permission
+    Condition: ShouldCreateStartStopLambda
+    Properties:
+      FunctionName: !Ref GroundStationCloudWatchEventHandlerLambda
+      Action: "lambda:InvokeFunction"
+      Principal: "events.amazonaws.com"
+      SourceArn: !GetAtt GroundStationCloudWatchEventRule.Arn
+
+  ### The below configuration verifies that an instance configured for a *Scheduled* contact exists
+  VerifyScheduledContactsEc2:
+    Type: AWS::Lambda::Function
+    Condition: ShouldCreateEC2Verification
+    Properties:
+      Handler: index.handler
+      Runtime: python3.12
+      Code:
+        ZipFile: |
+          import sys
+          from pip._internal import main
+
+          main(['install', '-I', '-q', 'boto3', '--target', '/tmp/', '--no-cache-dir', '--disable-pip-version-check'])
+          sys.path.insert(0,'/tmp/')
+
+          import boto3
+          from botocore.exceptions import ClientError
+          import datetime
+          import json
+          import os
+
+          def handler(event, context):
+              ec2 = boto3.client('ec2')
+              groundstation = boto3.client('groundstation')
+              sns = boto3.client('sns')
+              sts_client = boto3.client("sts")
+
+              contacts = groundstation.list_contacts(
+                  endTime=datetime.datetime.now() + datetime.timedelta(days=7),
+                  startTime=datetime.datetime.now(),
+                  statusList=['SCHEDULED']
+              )
+
+              for contact in contacts["contactList"]:
+                  contactId=contact.get("contactId")
+                  contactInfo = groundstation.describe_contact(
+                      contactId=contactId
+                  )
+                  for dataflow in contactInfo.get("dataflowList"):
+                      destination = dataflow.get("destination")
+                      if destination.get("configDetails") is not None:
+                          configDetails = destination.get("configDetails")
+                          if configDetails.get("endpointDetails") is not None:
+                              endpointDetails = configDetails.get("endpointDetails")
+                              endpoint = endpointDetails.get("endpoint")
+                              address = endpoint.get("address")
+                              name = address.get("name")
+                              print("Contact " + contactId + " is configured to use IP " + name)
+
+                              account = sts_client.get_caller_identity()["Account"]
+                              session = boto3.session.Session()
+                              region = session.region_name
+                              arn = os.environ.get("SNS_TOPIC")
+                              try:
+                                  description = ec2.describe_instances(
+                                      Filters=[
+                                          {
+                                              'Name': 'network-interface.addresses.private-ip-address',
+                                              'Values': [name],
+                                          }
+                                      ]
+                                  )
+
+                                  if not description.get("Reservations"):
+                                      message = {'instance IP': name, 'contactId': contactId, 'error': 'Instance configured for contact does not exist in account'}
+                                      sns.publish(
+                                          TopicArn=arn,
+                                          Message=json.dumps(message)
+                                      )
+                              except:
+                                  message = {'instance IP': name, 'contactId': contactId, 'error': 'Instance configured for contact does not exist in account'}
+                                  sns.publish(
+                                      TopicArn=arn,
+                                      Message=json.dumps(message)
+                                  )
+      Timeout: 60 # seconds
+      Role:
+        Fn::GetAtt: [LambdaRole, Arn]
+      Environment:
+        Variables:
+          SNS_TOPIC: !Ref ScheduleContactEc2IssueTopic
+
+  ScheduledRuleForVerifyScheduledContactsEc2:
+    Type: AWS::Events::Rule
+    Condition: ShouldCreateEC2Verification
+    Properties:
+      ScheduleExpression: rate(1 hour) #how often the lambda will check and sns will notify if an ec2 instance is not set up
+      State: ENABLED
+      Targets:
+        - Arn:
+            Fn::GetAtt: [VerifyScheduledContactsEc2, Arn]
+          Id: ScheduledRuleForVerifyScheduledContactsEc2
+
+  PermissionForEventsToInvokeVerifyScheduledContactsEc2:
+    Type: AWS::Lambda::Permission
+    Condition: ShouldCreateEC2Verification
+    Properties:
+      FunctionName:
+        Ref: VerifyScheduledContactsEc2
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn:
+        Fn::GetAtt: [ScheduledRuleForVerifyScheduledContactsEc2, Arn]
+
+  ScheduleContactEc2IssueTopic:
+    Type: AWS::SNS::Topic
+    Condition: ShouldCreateEC2Verification
+
+  LambdaRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Action: ['sts:AssumeRole']
+            Effect: Allow
+            Principal:
+              Service: [lambda.amazonaws.com]
+        Version: '2012-10-17'
+      Policies:
+        - PolicyDocument:
+            Statement:
+              - Action: ['cloudwatch:*', 'logs:*', 'groundstation:Describe*', 'groundstation:List*', 'ec2:DescribeInstances']
+                Effect: Allow
+                Resource: '*'
+              - Action: ['sns:Publish']
+                Effect: Allow
+                Resource:
+                  - {'Ref': ScheduleContactEc2IssueTopic}
+                  - {'Ref': PrePassContactEc2IssueTopic}
+            Version: '2012-10-17'
+          PolicyName: lambdaRole
+    Type: AWS::IAM::Role
+    Condition: ShouldCreateEC2Verification
+
+  ### The below configuration verifies that an instance configured for a *PREPASS* contact exists and is running
+  VerifyPrePassContactsEc2:
+    Type: AWS::Lambda::Function
+    Condition: ShouldCreateEC2Verification
+    Properties:
+      Handler: index.handler
+      Runtime: python3.12
+      Code:
+        ZipFile: |
+          import sys
+          from pip._internal import main
+
+          main(['install', '-I', '-q', 'boto3', '--target', '/tmp/', '--no-cache-dir', '--disable-pip-version-check'])
+          sys.path.insert(0,'/tmp/')
+
+          import boto3
+          from botocore.exceptions import ClientError
+          import datetime
+          import json
+          import os
+
+          def handler(event, context):
+              ec2 = boto3.client('ec2')
+              groundstation = boto3.client('groundstation')
+              sns = boto3.client('sns')
+              sts_client = boto3.client("sts")
+
+              contactId = event.get("detail", {}).get("contactId")
+
+              contactInfo = groundstation.describe_contact(
+                  contactId=contactId
+              )
+
+              for dataflow in contactInfo.get("dataflowList"):
+                  destination = dataflow.get("destination")
+                  if destination.get("configDetails") is not None:
+                      configDetails = destination.get("configDetails")
+                      if configDetails.get("endpointDetails") is not None:
+                          endpointDetails = configDetails.get("endpointDetails")
+                          endpoint = endpointDetails.get("endpoint")
+                          address = endpoint.get("address")
+                          name = address.get("name")
+
+                          print("Contact " + contactId + " is in PREPASS state and configured to use IP " + name)
+
+                          account = sts_client.get_caller_identity()["Account"]
+                          session = boto3.session.Session()
+                          region = session.region_name
+                          arn = os.environ.get("SNS_TOPIC")
+                          try:
+                              description = ec2.describe_instances(
+                                  Filters=[
+                                      {
+                                          'Name': 'network-interface.addresses.private-ip-address',
+                                          'Values': [name],
+                                      }
+                                  ]
+                              )
+
+                              # We have filtered by IP, so the list will be sized 1
+                              reservations = description.get("Reservations")
+                              instances = reservations[0].get("Instances")
+                              state = instances[0].get("State")
+                              status = state.get("Name")
+                              print("Status for the instance at IP " + name + " is " + status)
+                              if status != "running":
+                                  message = {'instance IP': name, 'contactId': contactId, 'error': 'Instance configured for contact is not running'}
+                                  sns.publish(
+                                      TopicArn=arn,
+                                      Message=json.dumps(message)
+                                  )
+                          except:
+                              message = {'instance IP': name, 'contactId': contactId, 'error': 'Instance configured for contact does not exist in account'}
+                              sns.publish(
+                                  TopicArn=arn,
+                                  Message=json.dumps(message)
+                              )
+      Timeout: 60 # seconds
+      Role:
+        Fn::GetAtt: [LambdaRole, Arn]
+      Environment:
+        Variables:
+          SNS_TOPIC: !Ref PrePassContactEc2IssueTopic
+
+  PrePassContactEc2IssueTopic:
+    Type: AWS::SNS::Topic
+    Condition: ShouldCreateEC2Verification
+
+  DataflowEndpointStateChangeCloudWatchEventRule:
+    Type: AWS::Events::Rule
+    Condition: ShouldCreateEC2Verification
+    Properties:
+      Description: "EventRule"
+      EventPattern:
+        source:
+          - "aws.groundstation"
+        detail-type:
+          - "Ground Station Dataflow Endpoint Group State Change"
+        detail:
+          dataflowEndpointGroupState:
+            - "PREPASS"
+      State: "ENABLED"
+      Targets:
+        - Arn: !GetAtt VerifyPrePassContactsEc2.Arn
+          Id: "CloudWatchEventHandler"
+
+  PermissionForDataflowEndpointStateChangeCloudWatchEventToInvokeLambda:
+    Type: AWS::Lambda::Permission
+    Condition: ShouldCreateEC2Verification
+    Properties:
+      FunctionName: !Ref VerifyPrePassContactsEc2
+      Action: "lambda:InvokeFunction"
+      Principal: "events.amazonaws.com"
+      SourceArn: !GetAtt DataflowEndpointStateChangeCloudWatchEventRule.Arn
+
+  GroundStationAmazonMachineImageNameRetrievalLambdaRole:
+    Condition: ShouldCreateInstance
+    Type: AWS::IAM::Role
+    Properties:
+      Path: '/'
+      Policies:
+        - PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - 'ec2:DescribeImages'
+                Resource: '*'
+          PolicyName: EC2DescribeImagesOnly
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: [lambda.amazonaws.com]
+            Action: ['sts:AssumeRole']
+
+  GroundStationAmazonMachineImageNameRetrievalLambda:
+    Condition: ShouldCreateInstance
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: index.lambda_ami_lookup_event
+      Runtime: python3.12
+      MemorySize: 128
+      Timeout: 5
+      Role: !GetAtt GroundStationAmazonMachineImageNameRetrievalLambdaRole.Arn
+      Code:
+        ZipFile:
+          |
+          import boto3
+          import logging
+          import json
+          import urllib3
+
+          SUCCESS = "SUCCESS"
+          FAILED = "FAILED"
+
+          logger = logging.getLogger(__name__)
+          logger.setLevel(logging.INFO)
+
+          AMI_FILTER_DICT = {
+              "DDX 2.6.2 Only": "groundstation-al2023-ddx2.6.2-ami-*",
+              "DDX 2.6.2 with qRadio 6.1.0-8": "groundstation-al2023-ddx2.6.2-with-qradio6.1.0-8-ami-*",
+              "AWS Ground Station Agent Only": "groundstation-al2023-gs-agent-ami-*",
+          }
+
+          def lambda_ami_lookup_event(event, context):
+              logger.info("AMI Lookup Event Lambda invoked with event data " + json.dumps(event))
+
+              response_data = {}
+
+              if 'RequestType' in event:
+                  if 'Delete' == event['RequestType']:
+                      logger.info("Delete Request Type Received")
+                      send_response(event, context, SUCCESS, response_data)
+                      return
+
+              if 'ResourceProperties' not in event:
+                  logger.info("Cannot determine an AMI from event data.")
+                  send_response(event, context, FAILED, response_data)
+                  return
+
+              region = event['ResourceProperties']['Region']
+              ami_components = event['ResourceProperties']['AMIComponents']
+              ami_filter = AMI_FILTER_DICT.get(ami_components, "Invalid AMI Component String")
+              try:
+                  ec2_client = boto3.client('ec2', region_name=region) # Change as appropriate
+                  images = ec2_client.describe_images(Filters=[
+                  {
+                      'Name': 'name',
+                      'Values': [ami_filter]
+                  },], Owners=[
+                  '041725999811',
+                  '691644195454',
+                  '098997649558',
+                  '955246073805',
+                  '289523357333',
+                  '575398917104',
+                  '362772987460',
+                  '174295635607',
+                  '139317062897',
+                  '753771033039',
+                  '151322352249',
+                  '242508736488',
+                  ])
+                  images_sorted_by_newest_date_in_name = sorted(images['Images'], key=lambda k: k['Name'], reverse=True)
+                  response_data["Id"] = images_sorted_by_newest_date_in_name[0]['ImageId']
+                  response_data["ImageName"] = images_sorted_by_newest_date_in_name[0]['Name']
+                  send_response(event, context, SUCCESS, response_data)
+                  logger.info("AMI Lookup Event Lambda handler execution complete")
+                  return
+              except Exception as e:
+                  logger.error("AMI Lookup  Event Lambda handler exception: {}".format(e))
+                  send_response(event, context, FAILED, response_data)
+                  return
+
+          def send_response(event, context, response_status, response_data, physical_resource_id=None, no_echo=False):
+              http = urllib3.PoolManager()
+
+              response_url = event['ResponseURL']
+
+              response_body = {}
+              response_body['Status'] = response_status
+              response_body['Reason'] = 'See the details in CloudWatch Log Stream: ' + context.log_stream_name
+              response_body['PhysicalResourceId'] = physical_resource_id or context.log_stream_name
+              response_body['StackId'] = event['StackId']
+              response_body['RequestId'] = event['RequestId']
+              response_body['LogicalResourceId'] = event['LogicalResourceId']
+              response_body['NoEcho'] = no_echo
+              response_body['Data'] = response_data
+
+              json_response_body = json.dumps(response_body)
+
+              headers = {
+                  'content-type' : '',
+                  'content-length' : str(len(json_response_body))
+              }
+
+              logger.info("AMI Lookup  Event Lambda handler sending response request " + json.dumps(json_response_body))
+              try:
+                  response = http.request("PUT", response_url,
+                                          body=json_response_body,
+                                          headers=headers)
+                  logger.info(f"AMI Lookup handler status: {response.status}")
+              except Exception as e:
+                  logger.error("send_response(..) failed executing http.request(..): " + str(e))
+
+  AMINameRetrievalLambda:
+    Condition: ShouldCreateInstance
+    Type: AWS::CloudFormation::CustomResource
+    Properties:
+      ServiceToken:
+        !Sub
+        - arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${LambdaFunctionName}
+        - { LambdaFunctionName: !Ref GroundStationAmazonMachineImageNameRetrievalLambda }
+      ServiceTimeout: 600
+      Region:
+        !Sub '${AWS::Region}'
+      AMIComponents:
+        !Ref AMIComponents
+
+
+Outputs:
+
+  DataflowEndpointSecurityGroup:
+    Value:
+      Ref: DataflowEndpointSecurityGroup
+
+  DataflowEndpointRoleArn:
+    Value:
+      Fn::GetAtt: [DataDeliveryServiceRole, Arn]
+
+  DataflowEndpointSubnetId:
+    Value:
+      Ref: SubnetId
+
+  DataflowEndpointGroupId:
+    Value:
+      Ref: DataflowEndpointGroup
+
+  ReceiverPublicIp:
+    Condition: ShouldCreateElasticIp
+    Description: Stable public IPv4 address used for outbound SSM and S3 connectivity.
+    Value: !Ref ReceiverElasticIp
+
+  ReceiverInstanceId:
+    Condition: ShouldCreateInstance
+    Description: The managed demod EC2 receiver instance.
+    Value: !Ref ReceiverInstance
+
+  SnppJpssMissionProfileArn:
+    Description: The NOAA-20 / JPSS-1 managed demod mission profile.
+    Value: !Ref SnppJpssMissionProfile
+
+  S3RecordingBucketName:
+    Description: Bucket that always receives a copy of the demodulated contact.
+    Value: !Ref S3RecordingBucket
+
+  S3RecordingBucketArn:
+    Description: ARN of the S3 recording bucket.
+    Value: !GetAtt S3RecordingBucket.Arn
+
+  S3RecordingConfigArn:
+    Description: S3 recording config used by the mission profile.
+    Value: !Ref S3RecordingConfig
+
+  ReceiverAddress:
+    Condition: ShouldCreateInstance
+    Value:
+      Fn::GetAtt:
+        [ ReceiverInstanceNetworkInterface, PrimaryPrivateIpAddress ]
+
+  ReceiverInstanceBaseAmiId:
+    Condition: ShouldCreateInstance
+    Value: !GetAtt AMINameRetrievalLambda.Id
+  
+  ReceiverInstanceBaseAmiName:
+    Condition: ShouldCreateInstance
+    Value: !GetAtt AMINameRetrievalLambda.ImageName

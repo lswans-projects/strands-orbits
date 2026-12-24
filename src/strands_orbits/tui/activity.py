@@ -63,6 +63,17 @@ def summarize(args: Mapping[str, Any], data: Any) -> str:
     if not isinstance(data, Mapping):
         return clip(str(data)) if data not in (None, "") else "done"
     action = args.get("action")
+    if "visuals" in data:
+        rows = data.get("visuals") or []
+        if not rows:
+            return f"no visuals in the last {data.get('days', '')} days".replace("  ", " ").strip()
+        lines = [f"{len(rows)} visuals. Reply with a number."]
+        for item in rows[:12]:
+            when = str(item.get("acquired_at") or "undated")[:16].replace("T", " ")
+            lines.append(f"{item.get('n')}. {when}  {item.get('collection')}  {item.get('id')}")
+        return "\n  ".join(lines)
+    if data.get("status") == "opened" and data.get("url"):
+        return clip(f"opened {data['url']}", 180)
     if action == "plan" or "candidates" in data:
         found = data.get("candidates") or []
         if not found:

@@ -7,6 +7,7 @@ from typing import Final
 
 from .backend import OrbitBackend, load_backend
 from .backends import BasiliskBackend, SGP4Backend, SkyfieldBackend
+from .beacon import BeaconDecision, BeaconFrequencyGuard, BeaconReferenceDatabase
 from .command import (
     DEFAULT_BANNED,
     GREENLIGHT_WARNING,
@@ -135,6 +136,9 @@ __all__ = [
     "BackendUnavailable",
     "BannedCommandPolicy",
     "BasiliskBackend",
+    "BeaconDecision",
+    "BeaconFrequencyGuard",
+    "BeaconReferenceDatabase",
     "BlockedColumnError",
     "CallablePolicy",
     "ClaimRevoked",

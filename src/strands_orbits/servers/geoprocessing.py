@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConfigError
-from ..geonemo_client import GeoNemoClient, GeoNemoError, stac_to_record
+from ..geonemo_client import GeoNemoClient, GeoNemoError, save_picture, stac_to_record
 from ..ledger import Ledger
 from .base import READ, WRITE, make_server, safe, unavailable
 
@@ -123,6 +123,49 @@ def build_geoprocessing_server(
         if found is None:
             return unavailable(_HINT)
         return {"status": "ok", "layers": found.layers(collection)}
+
+    @server.tool(annotations=READ)
+    @safe
+    def geonemo_inspect(collection: str, record_id: str) -> dict[str, Any]:
+        """Describe a catalog record's picture: size, bands, and how the pixels sit on the ground."""
+        found = geonemo()
+        if found is None:
+            return unavailable(_HINT)
+        return {"status": "ok", "inspection": found.inspect_media(collection, record_id)}
+
+    @server.tool(annotations=READ)
+    @safe
+    def geonemo_preview(collection: str, record_id: str, max_width: int = 768, max_height: int = 768) -> dict[str, Any]:
+        """Save a small picture of one catalog record. Returns the file path, not the bytes."""
+        found = geonemo()
+        if found is None:
+            return unavailable(_HINT)
+        picture = found.preview(collection, record_id, max_width=max_width, max_height=max_height)
+        path = save_picture(picture["content"], picture["media_type"], f"{collection}-{record_id}-preview")
+        return {
+            "status": "ok",
+            "path": str(path),
+            "media_type": picture["media_type"],
+            "bytes": len(picture["content"]),
+        }
+
+    @server.tool(annotations=READ)
+    @safe
+    def geonemo_window(
+        collection: str, record_id: str, x: int = 0, y: int = 0, width: int = 512, height: int = 512
+    ) -> dict[str, Any]:
+        """Save one rectangle of a georeferenced picture, in source pixels."""
+        found = geonemo()
+        if found is None:
+            return unavailable(_HINT)
+        picture = found.georeferenced_window(collection, record_id, x=x, y=y, width=width, height=height)
+        path = save_picture(picture["content"], picture["media_type"], f"{collection}-{record_id}-window")
+        return {
+            "status": "ok",
+            "path": str(path),
+            "media_type": picture["media_type"],
+            "bytes": len(picture["content"]),
+        }
 
     @server.tool(annotations=WRITE)
     @safe

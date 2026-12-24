@@ -38,8 +38,7 @@ class FetchRetryTest(unittest.TestCase):
         self.assertEqual(result, "fresh-tle")
         self.assertEqual(fetcher.calls, 3)
         self.assertEqual(sleeps, [0.5, 1.0])
-        self.assertEqual(retries, [(1, 3, 0.5, "secure transport failed"),
-                                   (2, 3, 1.0, "secure transport failed")])
+        self.assertEqual(retries, [(1, 3, 0.5, "secure transport failed"), (2, 3, 1.0, "secure transport failed")])
 
     def test_policy_rejection_is_not_retried(self):
         error = FeedRejected("source is not recognized and allowed", host="example.com")

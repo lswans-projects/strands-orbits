@@ -145,5 +145,18 @@ class GroundStationTemplateTest(unittest.TestCase):
         self.assertIsNone(re.fullmatch(pattern, "192.168.1.256"))
 
 
+class ManagedDemodTemplateTest(unittest.TestCase):
+    def test_managed_demod_is_generic_and_lint_clean(self) -> None:
+        _lint("managed-demod.yaml")
+        text = (TEMPLATE_DIR / "managed-demod.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("0.0.0.0/0", text)
+        self.assertNotIn("::/0", text)
+        self.assertNotIn("aws-gs-managed-demod-lswans", text)
+        self.assertNotIn("subnet-05caa783b6b78d9d6", text)
+        self.assertNotIn("vpc-0f53697c6883cd4cc", text)
+        self.assertIn("SnppJpssMissionProfileArn:", text)
+        self.assertIn("ReceiverInstanceId:", text)
+
+
 if __name__ == "__main__":
     unittest.main()

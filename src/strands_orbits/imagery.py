@@ -27,6 +27,7 @@ from typing import Any, Protocol
 
 from .errors import ConfigError, OrbitsError
 from .ledger import Ledger
+from .purchasing import LocalSwitch, PurchasingError, require_on, warning
 
 EARTH_KM_PER_DEGREE = 111.32
 DEFAULT_MAX_KM2 = 2500.0
@@ -148,8 +149,10 @@ class ImageryDesk:
         max_usd: float | None = None,
         max_km2: float | None = None,
         ledger: Ledger | None = None,
+        purchasing: Any = None,
     ) -> None:
         self.providers = dict(providers)
+        self.purchasing = purchasing or LocalSwitch()
         self.approver = approver
         self.max_usd = float(os.environ.get("ORBITS_IMAGERY_MAX_USD", "0") or 0) if max_usd is None else max_usd
         self.max_km2 = float(os.environ.get("ORBITS_IMAGERY_MAX_KM2", DEFAULT_MAX_KM2)) if max_km2 is None else max_km2
@@ -180,6 +183,10 @@ class ImageryDesk:
             raise ImageryError(
                 "imagery orders are off. Set ORBITS_IMAGERY_MAX_USD to the most you will pay for one order"
             )
+        try:
+            require_on(self.purchasing.status(), "an imagery order")
+        except PurchasingError as exc:
+            raise ImageryError(str(exc)) from exc
         self._check_area(request)
         vendor = self._provider(provider)
         key = request.key(provider)
@@ -192,7 +199,7 @@ class ImageryDesk:
             f"Order satellite imagery from {provider}.\n"
             f"Area {request.west:g},{request.south:g},{request.east:g},{request.north:g} "
             f"({request.area_km2:.0f} km2), {request.sensor}, {request.start} to {request.end}.\n"
-            f"Quoted price: {quote.price:.2f} {quote.currency}. This is billed by the vendor and may not be refundable."
+            f"{warning(f'An order from {provider}', quote.price, quote.currency)}"
         )
         code = hashlib.sha256((key + str(quote.price)).encode()).hexdigest()[:6]
         approved_by = self.approver.approve(summary, code, APPROVAL_SECONDS)

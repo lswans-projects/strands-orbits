@@ -48,7 +48,10 @@ class AwsSettings:
     scheduler_group: str = "strands-orbits"
     pipeline_rule: str = ""
     pipeline_state_machine_arn: str = ""
+    pipeline_bucket: str = ""
+    pipeline_output_prefix: str = ""
     geonemo_url: str = ""
+    geonemo_mcp_url: str = ""
     gateway_url: str = ""
     grants_table: str = ""
     approver_profile: str = ""
@@ -66,8 +69,11 @@ class AwsSettings:
             "ORBITS_GS_SCHEDULER_GROUP": self.scheduler_group,
             "ORBITS_GS_PIPELINE_RULE": self.pipeline_rule,
             "ORBITS_GS_PIPELINE_STATE_MACHINE_ARN": self.pipeline_state_machine_arn,
+            "ORBITS_PIPELINE_BUCKET": self.pipeline_bucket,
+            "ORBITS_PIPELINE_OUTPUT_PREFIX": self.pipeline_output_prefix,
             "ORBITS_GS_GEONEMO_URL": self.geonemo_url,
             "ORBITS_GEONEMO_URL": self.geonemo_url,
+            "ORBITS_GS_GEONEMO_MCP_URL": self.geonemo_mcp_url,
             "ORBITS_GATEWAY_URL": self.gateway_url,
             "ORBITS_GRANTS_TABLE": self.grants_table,
             "ORBITS_APPROVER_PROFILE": self.approver_profile,
@@ -106,7 +112,10 @@ def load_settings(path: Path | None = None, env: Mapping[str, str] | None = None
         scheduler_group=_text(data, "scheduler_group", "strands-orbits") or "strands-orbits",
         pipeline_rule=_text(data, "pipeline_rule"),
         pipeline_state_machine_arn=_text(data, "pipeline_state_machine_arn"),
+        pipeline_bucket=_text(data, "pipeline_bucket"),
+        pipeline_output_prefix=_text(data, "pipeline_output_prefix"),
         geonemo_url=_text(data, "geonemo_url"),
+        geonemo_mcp_url=_text(data, "geonemo_mcp_url"),
         gateway_url=_text(data, "gateway_url"),
         grants_table=_text(data, "grants_table"),
         approver_profile=_text(data, "approver_profile"),
@@ -130,7 +139,10 @@ def save_settings(settings: AwsSettings, path: Path | None = None, env: Mapping[
         ("scheduler_group", settings.scheduler_group),
         ("pipeline_rule", settings.pipeline_rule),
         ("pipeline_state_machine_arn", settings.pipeline_state_machine_arn),
+        ("pipeline_bucket", settings.pipeline_bucket),
+        ("pipeline_output_prefix", settings.pipeline_output_prefix),
         ("geonemo_url", settings.geonemo_url),
+        ("geonemo_mcp_url", settings.geonemo_mcp_url),
         ("gateway_url", settings.gateway_url),
         ("grants_table", settings.grants_table),
         ("approver_profile", settings.approver_profile),
@@ -159,7 +171,10 @@ def from_environment(env: Mapping[str, str] | None = None, base: AwsSettings | N
         scheduler_group=value("ORBITS_GS_SCHEDULER_GROUP", saved.scheduler_group),
         pipeline_rule=value("ORBITS_GS_PIPELINE_RULE", saved.pipeline_rule),
         pipeline_state_machine_arn=value("ORBITS_GS_PIPELINE_STATE_MACHINE_ARN", saved.pipeline_state_machine_arn),
+        pipeline_bucket=value("ORBITS_PIPELINE_BUCKET", saved.pipeline_bucket),
+        pipeline_output_prefix=value("ORBITS_PIPELINE_OUTPUT_PREFIX", saved.pipeline_output_prefix),
         geonemo_url=value("ORBITS_GS_GEONEMO_URL", value("ORBITS_GEONEMO_URL", saved.geonemo_url)),
+        geonemo_mcp_url=value("ORBITS_GS_GEONEMO_MCP_URL", saved.geonemo_mcp_url),
         gateway_url=value("ORBITS_GATEWAY_URL", saved.gateway_url),
         grants_table=value("ORBITS_GRANTS_TABLE", saved.grants_table),
         approver_profile=value("ORBITS_APPROVER_PROFILE", saved.approver_profile),
@@ -196,6 +211,18 @@ def validate(settings: AwsSettings, *, need_mission: bool = True, need_gateway: 
         r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(/.*)?$", settings.geonemo_url
     ):
         problems.append("GeoNeMo URL must be loopback, for example http://127.0.0.1:8101")
+    if settings.geonemo_mcp_url and not re.match(
+        r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(/.*)?$", settings.geonemo_mcp_url
+    ):
+        problems.append("GeoNeMo MCP URL must be loopback, for example http://127.0.0.1:8201/mcp")
+    if settings.pipeline_bucket and not re.match(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", settings.pipeline_bucket):
+        problems.append("pipeline bucket name is not a valid S3 bucket")
+    if settings.pipeline_output_prefix and (
+        settings.pipeline_output_prefix.startswith("/")
+        or ".." in settings.pipeline_output_prefix
+        or not settings.pipeline_output_prefix.endswith("/")
+    ):
+        problems.append("pipeline output prefix must be a folder ending in /")
     if need_gateway:
         if not _GATEWAY_URL.match(settings.gateway_url):
             problems.append(

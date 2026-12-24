@@ -39,6 +39,14 @@ Parameters:
     Default: 3
     MinValue: 1
     MaxValue: 20
+  ContactRateUsdPerMinute:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 12
+    Description: >-
+      What AWS Ground Station charges per contact minute, in US dollars, from your own pricing.
+      0 means the price is unknown, and then no contact can be reserved.
   ReceiverInstanceId:
     Type: String
     Default: ""
@@ -123,9 +131,41 @@ Resources:
                   Fn::GetAtt: [GrantsTable, Arn]
               - Sid: ReadMissionProfile
                 Effect: Allow
-                Action: groundstation:GetMissionProfile
+                Action:
+                  - groundstation:GetMissionProfile
+                  - groundstation:GetConfig
                 Resource:
-                  Ref: MissionProfileArn
+                  - Ref: MissionProfileArn
+                  - Fn::Sub: "arn:${AWS::Partition}:groundstation:${AWS::Region}:${AWS::AccountId}:config/*"
+              - Sid: CheckS3Destination
+                Effect: Allow
+                Action:
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:s3:::aws-groundstation-*"
+              - Fn::If:
+                  - HasReceiver
+                  - Sid: CheckReceiverSsm
+                    Effect: Allow
+                    Action: ssm:DescribeInstanceInformation
+                    Resource: "*"
+                  - Ref: AWS::NoValue
+              - Sid: ReadReceiverState
+                Effect: Allow
+                Action: ec2:DescribeInstances
+                Resource: "*"
+              - Fn::If:
+                  - HasReceiver
+                  - Sid: PassOnlyTheHealthCheckRole
+                    Effect: Allow
+                    Action: iam:PassRole
+                    Resource:
+                      Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-HealthCheckSchedulerRole-*"
+                    Condition:
+                      StringEquals:
+                        iam:PassedToService: scheduler.amazonaws.com
+                  - Ref: AWS::NoValue
               - Sid: ListContacts
                 Effect: Allow
                 Action: groundstation:ListContacts
@@ -197,6 +237,33 @@ Resources:
                       Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ReceiverInstanceId}"
                   - Ref: AWS::NoValue
 
+  # EventBridge Scheduler runs the pre-contact receiver check as this role. It can invoke this stack's tool
+  # function and nothing else. The wildcard avoids a circular reference with the function's own environment.
+  HealthCheckSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Lets EventBridge Scheduler run the pre-contact receiver health check.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount:
+                  Ref: AWS::AccountId
+      Policies:
+        - PolicyName: invoke-health-check
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-ToolFunction-*"
+
   ToolFunction:
     Type: AWS::Lambda::Function
     Properties:
@@ -238,6 +305,12 @@ Resources:
             Ref: SchedulerRoleArn
           SCHEDULER_GROUP:
             Ref: ScheduleGroupName
+          REQUIRE_MANAGED_DEMOD: "true"
+          REQUIRE_PURCHASING_SWITCH: "true"
+          CONTACT_RATE_USD_PER_MINUTE:
+            Ref: ContactRateUsdPerMinute
+          HEALTHCHECK_ROLE_ARN:
+            Fn::GetAtt: [HealthCheckSchedulerRole, Arn]
 
   GatewayRole:
     Type: AWS::IAM::Role

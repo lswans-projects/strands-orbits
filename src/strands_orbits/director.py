@@ -22,9 +22,11 @@ from typing import Any
 
 from strands import Agent
 
-from .chat import GEONEMO_READ_TOOLS, SYSTEM_PROMPT
+from .chat import SYSTEM_PROMPT
 from .errors import OrbitsError
 from .gateway_client import select_tool
+from .geonemo_client import GeoNemoClient
+from .geonemo_mcp import attachments
 from .groundstation import ContactTasker, GroundStationSettings
 
 MAX_DIRECTOR_BYTES = 256 * 1024
@@ -67,11 +69,13 @@ class DirectorContext:
     model: Any
     base_prompt: str = SYSTEM_PROMPT
     gateway: Any = None  # set when the Greenlight guard is on; the CLI starts a new policy session per task
+    geonemo_extra: tuple[Any, ...] = ()
 
     def default_tools(self) -> list[Any]:
         tools = [self.ground_station_tool]
         if self.geonemo_mcp is not None:
             tools.append(self.geonemo_mcp)
+        tools.extend(self.geonemo_extra)
         return tools
 
     def agent(self, *, system_prompt: str | None = None, tools: list[Any] | None = None) -> Agent:
@@ -146,14 +150,13 @@ def compose_agent(module: ModuleType | None, ctx: DirectorContext) -> Agent:
 def make_context(
     settings: GroundStationSettings, tasker: ContactTasker, *, model: Any = None, geonemo_mcp_url: str = ""
 ) -> DirectorContext:
-    mcp = None
-    if geonemo_mcp_url:
-        from strands.tools.mcp import MCPClient
+    mcp, extra = None, ()
+    if geonemo_mcp_url or settings.geonemo_url:
+        api = GeoNemoClient(settings.geonemo_url, settings.geonemo_token) if settings.geonemo_url else None
+        mcp, extra_list = attachments(mcp_url=geonemo_mcp_url, token=settings.geonemo_token, api=api)
+        extra = tuple(extra_list)
+    from .skyfi import desk_tools
 
-        mcp = MCPClient(
-            url=geonemo_mcp_url,
-            headers={"Authorization": f"Bearer {settings.geonemo_token}"},
-            tool_filters={"allowed": list(GEONEMO_READ_TOOLS)},
-        )
+    extra = tuple(extra) + tuple(desk_tools())
     tool_for_agent, gateway = select_tool(tasker)
-    return DirectorContext(settings, tasker, tool_for_agent, mcp, model, gateway=gateway)
+    return DirectorContext(settings, tasker, tool_for_agent, mcp, model, gateway=gateway, geonemo_extra=extra)

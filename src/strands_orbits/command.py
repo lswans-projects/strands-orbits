@@ -1065,6 +1065,20 @@ class CommandGate:
         self._log(command, "denied", reason, volume_name)
         return CommandResult(command.command_id, "denied", reason, False, volume_name)
 
+    def _beacon_denial(self, command: Command) -> CommandResult | None:
+        if self.sim is None:
+            return None
+        check = getattr(self.sim, "beacon_decision", None)
+        if not callable(check):
+            return None
+        try:
+            decision = check(command.satellite_id)
+        except Exception:
+            return self._deny(command, "beacon frequency check unavailable")
+        if getattr(decision, "allowed", True):
+            return None
+        return self._deny(command, str(getattr(decision, "reason", "beacon frequency check failed")))
+
     def _expire_service_queue(self) -> None:
         try:
             instant = self.sim.time if self.sim is not None else datetime.now(UTC)
@@ -1203,6 +1217,9 @@ class CommandGate:
             return self._deny(command, "no real-satellite command path")
         if self._estop.active or (self.sim is not None and self.sim.emergency_stop.active):
             return self._deny(command, "emergency stop active")
+        denial = self._beacon_denial(command)
+        if denial is not None:
+            return denial
         if command.command_id in self._results:
             if self._digests.get(command.command_id) == digest:
                 previous = self._results[command.command_id]
@@ -1293,6 +1310,11 @@ class CommandGate:
         instant = _utc(now or (self.sim.time if self.sim is not None else datetime.now(UTC)))
         self._sync_link()
         self._sync_delivery()
+        held = self._held.get(command_id)
+        if held is not None:
+            denial = self._beacon_denial(held[0])
+            if denial is not None:
+                return denial
         held = self._held.pop(command_id, None)
         if held is None:
             stored = self._results.get(command_id)

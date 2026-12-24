@@ -1,8 +1,8 @@
 """Optional features and the install-time choice of which to turn on.
 
 Nothing here creates a cloud resource, installs a package or calls AWS. It reads and writes one small
-file of choices. A paid feature is off until the user turns it on, and turning it on only sets a
-switch: any deploy stays a separate command the user runs on purpose.
+file of choices. Most paid features are off until the user turns them on; EC2 managed demodulation is
+on by default and deploys during setup unless the user turns it off.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ class Feature:
     needs: tuple[str, ...] = ()  # other features it needs
     available: bool = True  # False = designed but not shipped yet
     always_on: bool = False
-    default_on: bool = False  # on until the user says otherwise; never a paid feature
+    default_on: bool = False  # on until the user says otherwise
 
     @property
     def paid(self) -> bool:
@@ -79,6 +79,17 @@ FEATURES: tuple[Feature, ...] = (
         needs=("aws",),
     ),
     Feature(
+        id="managed_demod",
+        title="EC2 managed demodulation",
+        summary="Deploys the EC2 receiver that demodulates and records Ground Station contacts.",
+        cost="EC2, Elastic IP, S3, Lambda and Ground Station charges while deployed.",
+        extra="aws",
+        module="boto3",
+        env=(("ORBITS_GS_MANAGED_DEMOD", "true"),),
+        needs=("aws",),
+        default_on=True,
+    ),
+    Feature(
         id="greenlight",
         title="AWS Greenlight guard (preview)",
         summary="Reservations go through an AgentCore Gateway that blocks them without your authorization. "
@@ -102,12 +113,14 @@ def get(feature_id: str) -> Feature:
 
 
 def config_path(env: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if env is None else env
-    explicit = env.get("ORBITS_CONFIG_DIR", "").strip()
+    source = os.environ if env is None else env
+    explicit = source.get("ORBITS_CONFIG_DIR", "").strip()
+    if not explicit and env is not None and "XDG_CONFIG_HOME" not in env:
+        explicit = os.environ.get("ORBITS_CONFIG_DIR", "").strip()
     if explicit:
         return Path(explicit).expanduser() / "features.toml"
-    base = env.get("XDG_CONFIG_HOME", "").strip() or str(Path.home() / ".config")
-    return Path(base) / "strands-orbits" / "features.toml"
+    base = source.get("XDG_CONFIG_HOME", "").strip() or os.environ.get("XDG_CONFIG_HOME", "").strip()
+    return Path(base or Path.home() / ".config") / "strands-orbits" / "features.toml"
 
 
 def status_label(feature: Feature, enabled: set[str]) -> str:
@@ -124,7 +137,8 @@ def has_saved_choice(path: Path | None = None) -> bool:
 
 
 def default_enabled() -> set[str]:
-    return {f.id for f in FEATURES if f.default_on and f.available and not f.paid}
+    """Features on before the user chooses. Managed demod is the one paid default."""
+    return {f.id for f in FEATURES if f.default_on and f.available}
 
 
 def load_enabled(path: Path | None = None) -> set[str]:

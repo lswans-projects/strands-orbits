@@ -122,8 +122,11 @@ def build_tasking_server(
             return desk
         if "desk" not in cache:
             from ..groundstation import TerminalApprover
+            from ..skyfi import configured
 
-            cache["desk"] = ImageryDesk(load_providers(), TerminalApprover())
+            providers = load_providers()
+            providers.update(configured())
+            cache["desk"] = ImageryDesk(providers, TerminalApprover())
         return cache["desk"]  # type: ignore[no-any-return]
 
     def request(**fields: Any) -> ImageryRequest:
@@ -132,7 +135,7 @@ def build_tasking_server(
     @server.tool(annotations=READ)
     @safe
     def list_imagery_providers() -> dict[str, Any]:
-        """Third-party imagery vendors set up here. Empty until ORBITS_IMAGERY_PROVIDERS names a plug-in."""
+        """Third-party imagery vendors. SkyFi is added when ORBITS_SKYFI_TOKEN and ORBITS_SKYFI_BUCKET are set."""
         names = imagery().names()
         return {"providers": names, "orders_enabled": imagery().max_usd > 0, "max_usd_per_order": imagery().max_usd}
 

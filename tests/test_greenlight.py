@@ -29,6 +29,7 @@ from strands_orbits.gateway_client import (
 from strands_orbits.gateway_lambda import Refused, Tools, handler, tool_name
 from strands_orbits.grants import (
     DynamoGrants,
+    Grant,
     GrantError,
     MemoryGrants,
     grant_key,
@@ -37,7 +38,10 @@ from strands_orbits.grants import (
     utc_text,
 )
 from strands_orbits.groundstation import verify_downlink_only
+from strands_orbits.purchasing import KEY as PURCHASING_KEY
+from strands_orbits.readiness import proof_key
 from tests.test_groundstation import (
+    ACCOUNT,
     CONTACT_ID,
     GOOD_PROFILE,
     INSTANCE,
@@ -47,6 +51,7 @@ from tests.test_groundstation import (
     SAT_ARN,
     FakeEc2,
     FakeGroundStation,
+    FakeS3,
     FakeScheduler,
     ScriptedApprover,
     config,
@@ -63,7 +68,20 @@ LAMBDA_ENV = {
     "SATELLITE_ARN": SAT_ARN,
     "RECEIVER_INSTANCE_ID": INSTANCE,
     "SCHEDULER_ROLE_ARN": ROLE_ARN,
+    "HEALTHCHECK_ROLE_ARN": ROLE_ARN,
+    "CONTACT_RATE_USD_PER_MINUTE": "3",
 }
+FUNCTION_ARN = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:tools"
+
+
+def prove_receiver(store: MemoryGrants, instance: str = INSTANCE) -> None:
+    store.put(Grant(proof_key(instance), "alex", int(NOW.timestamp()) + 3600, "toggle-test-passed"))
+
+
+def turn_purchasing_on(store: MemoryGrants) -> None:
+    store.put(Grant(PURCHASING_KEY, "alex", int(NOW.timestamp()) + 3600, "purchasing-switch"))
+
+
 URL = "https://abc123.gateway.bedrock-agentcore.us-east-2.amazonaws.com/mcp"
 
 
@@ -79,13 +97,116 @@ def make_tools(
     store: MemoryGrants,
     gs: FakeGroundStation | None = None,
     scheduler: FakeScheduler | None = None,
+    proven: bool = True,
+    buying: bool = True,
     **env: str,
 ) -> tuple[Tools, FakeGroundStation, FakeScheduler]:
     gs = gs or FakeGroundStation()
     scheduler = scheduler or FakeScheduler()
     with mock.patch.dict("os.environ", {**LAMBDA_ENV, **env}):
-        tools = Tools(store, gs, scheduler, FakeEc2(), now=lambda: NOW)
+        tools = Tools(store, gs, scheduler, FakeEc2(), s3=FakeS3(), now=lambda: NOW)
+    tools.function_arn = FUNCTION_ARN
+    if proven:
+        prove_receiver(store)
+    if buying:
+        turn_purchasing_on(store)
     return tools, gs, scheduler
+
+
+class PurchasingSwitchTest(unittest.TestCase):
+    def test_switch_off_blocks_authorization_and_reservation(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        tools, gs, scheduler = make_tools(store, buying=False)
+        result = tools.check_authorization(ARGS)
+        self.assertFalse(result["authorized"])
+        self.assertFalse(result["purchasing_enabled"])
+        self.assertEqual(result["price_usd"], 27.0)
+        with self.assertRaises(Refused) as caught:
+            tools.reserve_contact(ARGS)
+        self.assertIn("purchasing is off", str(caught.exception))
+        self.assertEqual((gs.reserved, scheduler.created), ([], []))
+
+    def test_an_unset_rate_means_no_price_and_no_purchase(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        tools, gs, _s = make_tools(store, CONTACT_RATE_USD_PER_MINUTE="0")
+        self.assertFalse(tools.check_authorization(ARGS)["authorized"])
+        with self.assertRaises(Refused):
+            tools.reserve_contact(ARGS)
+        self.assertEqual(gs.reserved, [])
+
+    def test_a_rate_above_the_limit_stops_every_tool(self) -> None:
+        with self.assertRaises(Refused) as caught:
+            make_tools(MemoryGrants(), CONTACT_RATE_USD_PER_MINUTE="12.5")
+        self.assertIn("above the limit", str(caught.exception))
+
+    def test_the_price_is_in_the_answers(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        tools, _gs, _s = make_tools(store)
+        self.assertEqual(tools.check_authorization(ARGS)["price_usd"], 27.0)
+        self.assertEqual(tools.reserve_contact(ARGS)["price_usd"], 27.0)
+
+
+class ReceiverReadinessTest(unittest.TestCase):
+    def test_no_proof_blocks_authorization_and_reservation(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        tools, gs, scheduler = make_tools(store, proven=False)
+        result = tools.check_authorization(ARGS)
+        self.assertFalse(result["authorized"])
+        self.assertFalse(result["receiver_ready"])
+        with self.assertRaises(Refused):
+            tools.reserve_contact(ARGS)
+        self.assertEqual((gs.reserved, scheduler.created), ([], []))
+
+    def test_an_expired_proof_blocks_reservation(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        tools, gs, _s = make_tools(store, proven=False)
+        store.put(Grant(proof_key(INSTANCE), "alex", int(NOW.timestamp()) - 1, "toggle-test-passed"))
+        with self.assertRaises(Refused):
+            tools.reserve_contact(ARGS)
+        self.assertEqual(gs.reserved, [])
+
+    def test_a_contact_without_enough_notice_is_refused(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        tools, gs, _s = make_tools(store, MIN_NOTICE_MINUTES="400")
+        with self.assertRaises(Refused):
+            tools.reserve_contact(ARGS)
+        self.assertEqual(gs.reserved, [])
+
+    def test_the_health_check_cancels_the_contact_when_the_receiver_is_down(self) -> None:
+        store = MemoryGrants()
+        tools, gs, scheduler = make_tools(store)
+        tools.ssm = None
+        tools.ec2 = FakeEc2()  # reports the receiver as stopped
+        gs.tags = {"orbits-request": "x"}
+        result = tools.verify_receiver({"contact_id": CONTACT_ID})
+        self.assertEqual(result["status"], "cancelled_receiver_unhealthy")
+        self.assertEqual(gs.cancelled, [CONTACT_ID])
+
+    def test_the_scheduler_event_reaches_verify_receiver_only_with_the_action(self) -> None:
+        tools, _gs, _s = make_tools(MemoryGrants())
+        self.assertEqual(handler({"contact_id": CONTACT_ID}, object(), tools=tools)["status"], "denied")
+
+
+class DestinationGateTest(unittest.TestCase):
+    def test_no_destination_refuses_reservation_and_authorization(self) -> None:
+        store = MemoryGrants()
+        approved(store)
+        ec2_only = dict(
+            GOOD_PROFILE, dataflowEdges=[[config("antenna-downlink-demod-decode"), config("dataflow-endpoint")]]
+        )
+        tools, gs, _s = make_tools(store, gs=FakeGroundStation(profile=ec2_only))
+        with self.assertRaises(Refused):
+            tools.reserve_contact(ARGS)
+        self.assertEqual(gs.reserved, [])
+        result = tools.check_authorization(ARGS)
+        self.assertFalse(result["authorized"])
+        self.assertFalse(result["destination_confirmed"])
 
 
 class GrantTest(unittest.TestCase):
@@ -195,7 +316,7 @@ class LambdaToolsTest(unittest.TestCase):
         self.assertEqual(booked["missionProfileArn"], PROFILE_ARN)
         self.assertEqual(booked["satelliteArn"], SAT_ARN)
         self.assertEqual(booked["tags"]["orbits-approved-by"], "alex")
-        self.assertEqual(len(scheduler.created), 2)
+        self.assertEqual(len(scheduler.created), 3)  # receiver start, receiver stop, pre-contact health check
         with self.assertRaises(Refused):  # the grant is used up
             tools.reserve_contact(ARGS)
         self.assertEqual(len(gs.reserved), 1)
@@ -295,6 +416,12 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual(result["status"], "denied")
         self.assertEqual(gs.reserved, [])
 
+    def test_a_refused_authorization_check_still_returns_authorized_false(self) -> None:
+        tools, _gs, _s = make_tools(MemoryGrants())
+        result = handler({"ground_station": "bad"}, self.ctx("check_authorization"), tools=tools)
+        self.assertEqual(result["status"], "denied")
+        self.assertFalse(result["authorized"])
+
     def test_the_downlink_rule_matches_the_local_tool(self) -> None:
         profiles = [
             GOOD_PROFILE,
@@ -325,7 +452,10 @@ class LambdaPackageTest(unittest.TestCase):
             with mock.patch("sys.stdout", out):
                 self.assertEqual(cli.main(["greenlight", "package", "--out", str(target)]), 0)
             with zipfile.ZipFile(target) as bundle:
-                self.assertEqual(sorted(bundle.namelist()), ["gateway_lambda.py", "grants.py"])
+                self.assertEqual(
+                    sorted(bundle.namelist()),
+                    ["destination.py", "gateway_lambda.py", "grants.py", "purchasing.py", "readiness.py"],
+                )
                 bundle.extractall(folder)
             code = (
                 f"import sys; sys.path.insert(0, {folder!r}); import gateway_lambda; "
@@ -392,7 +522,16 @@ class TemplateAndSchemaTest(unittest.TestCase):
 
         read = set(re.findall(r'_env\("([A-Z_]+)"', source))
         self.assertEqual(
-            read - set(env) - {"AWS_REGION", "AWS_DEFAULT_REGION", "RECEIVER_LEAD_MINUTES", "RECEIVER_STOP_MINUTES"},
+            read
+            - set(env)
+            - {
+                "AWS_REGION",
+                "AWS_DEFAULT_REGION",
+                "RECEIVER_LEAD_MINUTES",
+                "RECEIVER_STOP_MINUTES",
+                "MIN_NOTICE_MINUTES",
+                "HEALTH_CHECK_LEAD_MINUTES",
+            },
             set(),
         )
 
@@ -401,6 +540,9 @@ class TemplateAndSchemaTest(unittest.TestCase):
         for entry in gateway_lambda.TOOL_SCHEMA:
             self.assertTrue(entry["description"])
             self.assertEqual(entry["inputSchema"]["type"], "object")
+            self.assertEqual(entry["outputSchema"]["type"], "object")
+        check = gateway_lambda.TOOL_SCHEMA[0]["outputSchema"]
+        self.assertEqual(check["properties"]["authorized"]["type"], "boolean")
 
     def test_target_config_prints_valid_json_and_checks_the_arn(self) -> None:
         arn = "arn:aws:lambda:us-east-2:111122223333:function:orbits-tools"
@@ -525,7 +667,8 @@ class EndToEndTest(unittest.TestCase):
     def test_a_person_who_says_no_creates_no_grant(self) -> None:
         self.approver.decision = None
         self.assertEqual(self.tool(action="authorize", candidate_id=self.cid)["status"], "denied")
-        self.assertEqual(self.store.items, {})
+        grants = [k for k in self.store.items if not k.startswith("receiver-ready-") and k != PURCHASING_KEY]
+        self.assertEqual(grants, [])
         self.assertEqual(self.tool(action="reserve", candidate_id=self.cid)["status"], "denied")
         self.assertEqual(self.gs.reserved, [])
 

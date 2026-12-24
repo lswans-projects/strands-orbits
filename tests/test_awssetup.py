@@ -81,6 +81,7 @@ class ValidationTest(unittest.TestCase):
         self.assertIn("mission profile", " ".join(awssetup.validate(full(mission_profile_arn="arn:aws:s3:::x"))))
         self.assertIn("receiver", " ".join(awssetup.validate(full(receiver_instance_id="not-an-instance"))))
         self.assertIn("loopback", " ".join(awssetup.validate(full(geonemo_url="https://example.com"))))
+        self.assertIn("bucket", " ".join(awssetup.validate(full(pipeline_bucket="NOT_A_BUCKET"))))
 
     def test_greenlight_needs_a_gateway_and_table(self) -> None:
         self.assertEqual(
@@ -309,7 +310,7 @@ class WizardTest(unittest.TestCase):
         self.assertIn("strands-orbits setup", str(caught.exception))
 
     def test_interactive_setup_asks_for_a_profile_and_mission(self) -> None:
-        answers = ["", "", "y", "", "test-profile", "us-east-2", PROFILE, "", ""]
+        answers = ["", "", "y", "", "", "test-profile", "us-east-2", PROFILE, "", ""]
         code, text, folder = self.run_setup(["setup"], answers)
         self.assertEqual(code, 0)
         self.assertIn("Live Ground Station tasking needs an AWS profile", text)
@@ -319,10 +320,13 @@ class WizardTest(unittest.TestCase):
         self.assertEqual(saved.profile, "test-profile")
         self.assertEqual(saved.mission_profile_arn, PROFILE)
         self.assertEqual(saved.approver_profile, "test-profile")
-        self.assertEqual(features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk", "ground_station"})
+        self.assertEqual(
+            features.load_enabled(Path(folder) / "features.toml"),
+            {"aws", "basilisk", "ground_station", "managed_demod"},
+        )
 
     def test_a_bad_profile_leaves_live_tasking_off_in_interactive_setup(self) -> None:
-        answers = ["", "", "y", "", "ghost", "us-east-2"]
+        answers = ["", "", "y", "", "", "ghost", "us-east-2"]
         folder = tempfile.mkdtemp()
         with (
             mock.patch.dict("os.environ", {"ORBITS_CONFIG_DIR": folder}),
@@ -340,7 +344,7 @@ class WizardTest(unittest.TestCase):
         self.assertFalse((Path(folder) / "aws.toml").exists())
 
     def test_interactive_greenlight_without_a_gateway_turns_live_tasking_off(self) -> None:
-        answers = ["", "", "y", "y", "test-profile", "us-east-2", PROFILE, "", "", "n"]
+        answers = ["", "", "y", "y", "y", "test-profile", "us-east-2", PROFILE, "", "", "n"]
         code, text, folder = self.run_setup(["setup"], answers)
         self.assertEqual(code, 0)
         self.assertIn("Greenlight needs an AgentCore Gateway", text)
@@ -398,7 +402,8 @@ class WizardTest(unittest.TestCase):
         self.assertEqual(code, 0)
         verified.assert_called_once()
         self.assertEqual(
-            features.load_enabled(Path(folder) / "features.toml"), {"aws", "basilisk", "ground_station", "greenlight"}
+            features.load_enabled(Path(folder) / "features.toml"),
+            {"aws", "basilisk", "ground_station", "greenlight", "managed_demod"},
         )
 
 

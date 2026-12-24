@@ -21,6 +21,7 @@ from strands_orbits.imagery import ImageryDesk, ImageryError, ImageryRequest, Or
 from strands_orbits.ledger import Ledger
 from strands_orbits.monitor import CronTab, PlanStore
 from strands_orbits.pipeline import Pipeline, PipelineClients, PipelineSettings
+from strands_orbits.purchasing import PurchasingStatus
 from strands_orbits.servers import NAMES, build
 from strands_orbits.servers.base import call
 from strands_orbits.servers.geoprocessing import build_geoprocessing_server, read_source
@@ -186,6 +187,11 @@ AREA = {
 }
 
 
+class SwitchOn:
+    def status(self) -> PurchasingStatus:
+        return PurchasingStatus(True, "on")
+
+
 class ImageryTest(unittest.TestCase):
     def make(
         self, *, cap: float = 500.0, approver: ScriptedApprover | None = None, price: float = 120.0
@@ -193,7 +199,12 @@ class ImageryTest(unittest.TestCase):
         vendor, chosen = FakeVendor(price), approver or ScriptedApprover()
         with tempfile.TemporaryDirectory() as folder:
             desk = ImageryDesk(
-                {"fakevendor": vendor}, chosen, max_usd=cap, max_km2=2500, ledger=Ledger(Path(folder) / "l.jsonl")
+                {"fakevendor": vendor},
+                chosen,
+                max_usd=cap,
+                max_km2=2500,
+                ledger=Ledger(Path(folder) / "l.jsonl"),
+                purchasing=SwitchOn(),
             )
             self.ledger = desk.ledger
             return build_tasking_server(tool=lambda **k: {}, desk=desk), vendor, chosen
@@ -221,7 +232,8 @@ class ImageryTest(unittest.TestCase):
         server, vendor, approver = self.make()
         out = run(server, "order_imagery", provider="fakevendor", **AREA)
         self.assertEqual((out["status"], out["order_id"]), ("ordered", "ord-1"))
-        self.assertIn("120.00 USD", approver.calls[0][0])
+        self.assertIn("$120.00", approver.calls[0][0])
+        self.assertIn("COST WARNING", approver.calls[0][0])
         self.assertEqual(len(vendor.orders), 1)
 
     def test_no_approval_no_order(self) -> None:
@@ -286,14 +298,30 @@ class FakeGeoNeMo(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         return json.loads(self.rfile.read(length)) if length else {}
 
+    def _send_bytes(self, body: bytes, kind: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self) -> None:  # noqa: N802
+        from urllib.parse import urlsplit
+
         self.seen.append(("GET", self.path, {}, dict(self.headers)))
-        if self.path == "/v1/catalog/collections":
+        path = urlsplit(self.path).path
+        if path == "/v1/catalog/collections":
             self._send(["groundstation-viirs"])
-        elif self.path.endswith("/layers"):
+        elif path.endswith("/inspect"):
+            self._send({"width": 100, "height": 80})
+        elif path.endswith("/preview"):
+            self._send_bytes(b"\xff\xd8preview", "image/jpeg")
+        elif path.endswith("/georeferenced-window"):
+            self._send_bytes(b"\x89PNGwindow", "image/png")
+        elif path.endswith("/layers"):
             self._send([{"name": "chip"}])
-        elif "/records/" in self.path:
-            self._send({"id": self.path.rsplit("/", 1)[1]})
+        elif "/records/" in path:
+            self._send({"id": path.rsplit("/", 1)[1]})
         else:
             self._send({}, 404)
 
@@ -350,6 +378,31 @@ class GeoprocessingTest(unittest.TestCase):
         search = next(s for s in FakeGeoNeMo.seen if s[1] == "/v1/catalog/search")
         self.assertEqual(search[2], {"collection": "c", "limit": 2, "text": "ohio"})
         self.assertEqual(search[3]["Authorization"], "Bearer tok")
+
+    def test_recent_visuals_search_each_collection_from_the_window(self) -> None:
+        rows = GeoNemoClient(self.url, "tok").recent_visuals(days=14, limit=5)
+        self.assertEqual(rows, [{"collection": "groundstation-viirs", "id": "r1", "text": "", "acquired_at": ""}])
+        search = next(item for item in FakeGeoNeMo.seen if item[1] == "/v1/catalog/search")
+        self.assertIn("when_from", search[2])
+        self.assertEqual(search[2]["collection"], "groundstation-viirs")
+
+    def test_a_preview_and_a_window_are_saved_as_files(self) -> None:
+        with mock.patch.dict("os.environ", {"ORBITS_STATE_DIR": self.folder.name}):
+            preview = run(self.server, "geonemo_preview", collection="coast", record_id="r1")
+            window = run(
+                self.server, "geonemo_window", collection="coast", record_id="r1", x=0, y=0, width=64, height=64
+            )
+            inspected = run(self.server, "geonemo_inspect", collection="coast", record_id="r1")
+        self.assertEqual(inspected["inspection"], {"width": 100, "height": 80})
+        self.assertEqual(Path(preview["path"]).read_bytes(), b"\xff\xd8preview")
+        self.assertEqual(Path(window["path"]).read_bytes(), b"\x89PNGwindow")
+        self.assertTrue(preview["path"].endswith(".jpg"))
+        self.assertTrue(window["path"].endswith(".png"))
+        asked = [item[1] for item in FakeGeoNeMo.seen if "media" in item[1]]
+        self.assertTrue(any("max_width=768" in item for item in asked))
+        self.assertEqual(
+            run(self.server, "geonemo_preview", collection="c", record_id="r", max_width=10)["status"], "denied"
+        )
 
     def test_the_stac_mapping_matches_the_pipelines_register_step(self) -> None:
         record = stac_to_record(STAC, CONTACT)

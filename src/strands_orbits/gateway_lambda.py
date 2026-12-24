@@ -11,6 +11,7 @@ The deploy step zips this file and ``grants.py`` side by side (``strands-orbits 
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -18,8 +19,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 try:  # inside the package
+    from .destination import verify_data_destination
     from .grants import DynamoGrants, GrantError, GrantStore, grant_key, parse_utc, utc_text
+    from .purchasing import PurchasingError, PurchasingStatus, require_rate, status_from_store
+    from .readiness import ReadinessStatus, check_proof, live_health
 except ImportError:  # inside the Lambda zip, where both files sit at the top level
+    from destination import verify_data_destination  # type: ignore[import-not-found,no-redef]
     from grants import (  # type: ignore[import-not-found,no-redef]
         DynamoGrants,
         GrantError,
@@ -28,6 +33,13 @@ except ImportError:  # inside the Lambda zip, where both files sit at the top le
         parse_utc,
         utc_text,
     )
+    from purchasing import (  # type: ignore[import-not-found,no-redef]
+        PurchasingError,
+        PurchasingStatus,
+        require_rate,
+        status_from_store,
+    )
+    from readiness import ReadinessStatus, check_proof, live_health  # type: ignore[import-not-found,no-redef]
 
 ALLOWED_NORAD_IDS = (43013,)  # reviewed public-broadcast satellites only
 _ALLOWED_CONFIG_TYPES = {"antenna-downlink", "antenna-downlink-demod-decode", "dataflow-endpoint", "s3-recording"}
@@ -53,6 +65,22 @@ TOOL_SCHEMA: list[dict[str, Any]] = [
             "properties": _WINDOW_PROPERTIES,
             "required": ["ground_station", "start", "end"],
         },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "authorized": {"type": "boolean"},
+                "destination_confirmed": {"type": "boolean"},
+                "receiver_ready": {"type": "boolean"},
+                "purchasing_enabled": {"type": "boolean"},
+                "price_usd": {"type": "number"},
+                "destination": {"type": "string"},
+                "approved_by": {"type": "string"},
+                "expires_in_seconds": {"type": "integer"},
+                "status": {"type": "string"},
+                "reason": {"type": "string"},
+            },
+            "required": ["authorized"],
+        },
     },
     {
         "name": "reserve_contact",
@@ -63,6 +91,20 @@ TOOL_SCHEMA: list[dict[str, Any]] = [
             "properties": _WINDOW_PROPERTIES,
             "required": ["ground_station", "start", "end"],
         },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string"},
+                "contact_id": {"type": "string"},
+                "start": {"type": "string"},
+                "end": {"type": "string"},
+                "price_usd": {"type": "number"},
+                "approved_by": {"type": "string"},
+                "receiver": {"type": "object"},
+                "reason": {"type": "string"},
+            },
+            "required": ["status"],
+        },
     },
     {
         "name": "cancel_contact",
@@ -71,6 +113,15 @@ TOOL_SCHEMA: list[dict[str, Any]] = [
             "type": "object",
             "properties": {"contact_id": {"type": "string", "description": "The contact id from reserve_contact."}},
             "required": ["contact_id"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string"},
+                "contact_id": {"type": "string"},
+                "reason": {"type": "string"},
+            },
+            "required": ["status"],
         },
     },
 ]
@@ -113,11 +164,15 @@ class Tools:
         scheduler: Any = None,
         ec2: Any = None,
         now: Any = None,
+        s3: Any = None,
+        ssm: Any = None,
     ) -> None:
         self.store = store
         self.gs = groundstation
         self.scheduler = scheduler
         self.ec2 = ec2
+        self.s3 = s3
+        self.ssm = ssm
         self.now = now or (lambda: datetime.now(UTC))
         self.profile_arn = _env("MISSION_PROFILE_ARN")
         self.satellite_arn = _env("SATELLITE_ARN")
@@ -134,6 +189,17 @@ class Tools:
         self.schedule_group = _env("SCHEDULER_GROUP", "strands-orbits")
         self.lead_minutes = int(_env("RECEIVER_LEAD_MINUTES", "15"))
         self.stop_minutes = int(_env("RECEIVER_STOP_MINUTES", "25"))
+        self.require_receiver = _env("REQUIRE_MANAGED_DEMOD", "true").lower() != "false"
+        self.min_notice = timedelta(minutes=int(_env("MIN_NOTICE_MINUTES", "40")))
+        self.health_lead = timedelta(minutes=int(_env("HEALTH_CHECK_LEAD_MINUTES", "10")))
+        self.health_role = _env("HEALTHCHECK_ROLE_ARN")
+        self.require_switch = _env("REQUIRE_PURCHASING_SWITCH", "true").lower() != "false"
+        self.rate_usd_per_minute = float(_env("CONTACT_RATE_USD_PER_MINUTE", "0") or 0)
+        try:
+            require_rate(self.rate_usd_per_minute)
+        except PurchasingError as exc:
+            raise Refused(str(exc)) from exc
+        self.function_arn = ""
         if not (self.profile_arn and self.satellite_arn):
             raise Refused("the tool is not configured")
         if self.norad_id not in ALLOWED_NORAD_IDS:
@@ -157,22 +223,102 @@ class Tools:
     def _key(self, station: str, start: str, end: str) -> str:
         return grant_key(station, start, end, self.profile_arn, self.norad_id)
 
+    def _destination(self, profile: Any) -> Any:
+        return verify_data_destination(
+            self.gs,
+            profile,
+            ec2=self.ec2,
+            s3=self.s3,
+            ssm=self.ssm,
+            receiver_instance_id=self.receiver,
+        )
+
+    def _purchasing(self) -> PurchasingStatus:
+        if not self.require_switch:
+            return PurchasingStatus(True, "the purchasing switch is not required")
+        return status_from_store(self.store, self.now().timestamp())
+
+    def _price(self, start: datetime, end: datetime) -> float:
+        """The price of one contact in US dollars, or 0 when the rate is not set."""
+        billed_minutes = math.ceil((end - start).total_seconds() / 60 - 1e-9)  # AWS rounds each contact up
+        return round(self.rate_usd_per_minute * billed_minutes, 2)
+
+    def _readiness(self) -> ReadinessStatus:
+        if not self.require_receiver:
+            return ReadinessStatus(True, "a managed demod receiver is not required")
+        return check_proof(self.store, self.receiver, self.now().timestamp())
+
     # ---------------------------------------------------------------------------------------- tools
     def check_authorization(self, args: Mapping[str, Any]) -> dict[str, Any]:
-        station, start, end, _, _ = self._window(args)
+        station, start, end, start_at, end_at = self._window(args)
+        price = self._price(start_at, end_at)
+        switch = self._purchasing()
+        if not switch.enabled or price <= 0:
+            reason = switch.detail if not switch.enabled else "the price of this contact is not set"
+            return {
+                "authorized": False,
+                "purchasing_enabled": switch.enabled,
+                "price_usd": price,
+                "reason": reason,
+            }
+        profile = self.gs.get_mission_profile(missionProfileId=self.profile_arn.rsplit("/", 1)[1])
+        destination = self._destination(profile)
         grant = self.store.get(self._key(station, start, end))
         now = self.now().timestamp()
+        readiness = self._readiness()
+        if not readiness.ready:
+            return {
+                "authorized": False,
+                "destination_confirmed": destination.confirmed,
+                "receiver_ready": False,
+                "reason": readiness.detail,
+            }
+        if not destination.confirmed:
+            return {
+                "authorized": False,
+                "destination_confirmed": False,
+                "destination": destination.kind,
+                "reason": destination.detail,
+            }
         if grant is None or not grant.live(now):
-            return {"authorized": False, "reason": "no live human authorization for this exact window"}
-        return {"authorized": True, "approved_by": grant.approved_by, "expires_in_seconds": int(grant.expires_at - now)}
+            return {
+                "authorized": False,
+                "destination_confirmed": True,
+                "destination": destination.kind,
+                "reason": "no live human authorization for this exact window",
+            }
+        return {
+            "authorized": True,
+            "destination_confirmed": True,
+            "destination": destination.kind,
+            "receiver_ready": True,
+            "purchasing_enabled": True,
+            "price_usd": price,
+            "approved_by": grant.approved_by,
+            "expires_in_seconds": int(grant.expires_at - now),
+        }
 
     def reserve_contact(self, args: Mapping[str, Any]) -> dict[str, Any]:
         station, start_text, end_text, start, end = self._window(args)
         if start <= self.now() + timedelta(minutes=2):
             raise Refused("contact starts too soon to reserve")
         key = self._key(station, start_text, end_text)
+        switch = self._purchasing()
+        if not switch.enabled:
+            raise Refused(f"a contact costs money and purchasing is off. {switch.detail}")
+        if self._price(start, end) <= 0:
+            raise Refused("the price of this contact is not set, so it will not be bought")
         profile = self.gs.get_mission_profile(missionProfileId=self.profile_arn.rsplit("/", 1)[1])
         verify_downlink_only(profile)
+        destination = self._destination(profile)
+        if not destination.confirmed:
+            raise Refused(f"no confirmed data destination: {destination.detail}")
+        readiness = self._readiness()
+        if not readiness.ready:
+            raise Refused(f"managed demod receiver is not ready: {readiness.detail}")
+        if self.receiver and start < self.now() + self.min_notice:
+            minutes = int(self.min_notice.total_seconds() // 60)
+            raise Refused(f"the receiver needs {minutes} minutes of notice to start and be checked before a contact")
         if self._pending() >= self.max_pending:
             raise Refused(f"already {self.max_pending} pending contacts; cancel one first")
         try:
@@ -197,6 +343,7 @@ class Tools:
             "contact_id": contact_id,
             "start": start_text,
             "end": end_text,
+            "price_usd": self._price(start, end),
             "approved_by": grant.approved_by,
         }
         try:
@@ -254,14 +401,45 @@ class Tools:
         payload = '{"InstanceIds": ["' + self.receiver + '"]}'
         out: dict[str, str] = {}
         if begin <= self.now() + timedelta(minutes=1):
-            self.ec2.start_instances(InstanceIds=[self.receiver])
-            out["start"] = "started now (contact is soon)"
-        else:
-            self._create_schedule(start_name, begin, "startInstances", payload)
-            out["start"] = f"{start_name} at {utc_text(begin)}"
+            raise Refused("the receiver start time has already passed")
+        self._create_schedule(start_name, begin, "startInstances", payload)
+        out["start"] = f"{start_name} at {utc_text(begin)}"
         self._create_schedule(stop_name, stop, "stopInstances", payload)
         out["stop"] = f"{stop_name} at {utc_text(stop)}"
+        out["health_check"] = self._schedule_health_check(contact_id, start)
         return out
+
+    def _schedule_health_check(self, contact_id: str, start: datetime) -> str:
+        """Check the receiver before the contact. If it is not online, the check cancels the contact."""
+        if not (self.health_role and self.function_arn):
+            raise Refused("the pre-contact receiver health check is not configured")
+        name = f"orbits-gs-check-{contact_id.replace('-', '')[:12]}"
+        when = start - self.health_lead
+        self.scheduler.create_schedule(
+            Name=name,
+            GroupName=self.schedule_group,
+            ScheduleExpression=f"at({when:%Y-%m-%dT%H:%M:%S})",
+            ScheduleExpressionTimezone="UTC",
+            FlexibleTimeWindow={"Mode": "OFF"},
+            ActionAfterCompletion="DELETE",
+            Target={
+                "Arn": self.function_arn,
+                "RoleArn": self.health_role,
+                "Input": '{"orbits_action": "verify_receiver", "contact_id": "' + contact_id + '"}',
+            },
+        )
+        return f"{name} at {utc_text(when)}"
+
+    def verify_receiver(self, args: Mapping[str, Any]) -> dict[str, Any]:
+        """Run by the scheduler shortly before a contact. Cancel the contact if the receiver is not healthy."""
+        contact_id = str(args.get("contact_id", ""))
+        if not _CONTACT_ID.match(contact_id):
+            raise Refused("contact_id is malformed")
+        health = live_health(self.ec2, self.ssm, self.receiver)
+        if health.ready:
+            return {"status": "receiver_ok", "contact_id": contact_id, "detail": health.detail}
+        self.cancel_contact({"contact_id": contact_id})
+        return {"status": "cancelled_receiver_unhealthy", "contact_id": contact_id, "detail": health.detail}
 
     def _create_schedule(self, name: str, when: datetime, action: str, payload: str) -> None:
         self.scheduler.create_schedule(
@@ -281,7 +459,8 @@ class Tools:
     def _delete_schedules(self, contact_id: str) -> None:
         if self.scheduler is None:
             return
-        for name in self._names(contact_id):
+        short = contact_id.replace("-", "")[:12]
+        for name in (*self._names(contact_id), f"orbits-gs-check-{short}"):
             with contextlib.suppress(Exception):  # already gone or never created
                 self.scheduler.delete_schedule(Name=name, GroupName=self.schedule_group)
 
@@ -296,7 +475,9 @@ def tool_name(context: Any) -> str:
 def handler(event: Any, context: Any, *, tools: Tools | None = None) -> dict[str, Any]:
     """Lambda entry point. Never raises for a refusal: it returns a denied result the agent can read."""
     name = tool_name(context)
-    if name not in _TOOLS:
+    if not name and isinstance(event, Mapping) and event.get("orbits_action") == "verify_receiver":
+        name = "verify_receiver"  # the scheduler calls the function directly, not through the gateway
+    elif name not in _TOOLS:
         return {"status": "denied", "reason": "unknown tool"}
     try:
         if tools is None:
@@ -308,8 +489,14 @@ def handler(event: Any, context: Any, *, tools: Tools | None = None) -> dict[str
                 boto3.client("groundstation", region_name=region),
                 boto3.client("scheduler", region_name=region),
                 boto3.client("ec2", region_name=region),
+                s3=boto3.client("s3", region_name=region),
+                ssm=boto3.client("ssm", region_name=region),
             )
         args = event if isinstance(event, Mapping) else {}
+        tools.function_arn = str(getattr(context, "invoked_function_arn", "") or tools.function_arn)
         return getattr(tools, name)(args)  # type: ignore[no-any-return]
     except Refused as exc:
-        return {"status": "denied", "reason": str(exc)}
+        result: dict[str, Any] = {"status": "denied", "reason": str(exc)}
+        if name == "check_authorization":
+            result["authorized"] = False
+        return result

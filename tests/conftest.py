@@ -9,5 +9,6 @@ import pytest
 def _isolated_user_config(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ORBITS_CONFIG_DIR", str(tmp_path_factory.mktemp("orbits-config")))
     monkeypatch.setenv("ORBITS_NO_PROMPT", "1")
+    monkeypatch.setenv("ORBITS_SKIP_MANAGED_DEMOD_DEPLOY", "1")
     for name in ("ORBITS_GS_LIVE", "ORBITS_GREENLIGHT", "ORBITS_ENABLE_BASILISK"):
         monkeypatch.delenv(name, raising=False)

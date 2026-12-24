@@ -14,29 +14,32 @@ from typing import Any
 from strands import Agent
 
 from .gateway_client import select_tool
+from .geonemo_client import GeoNemoClient
+from .geonemo_mcp import attachments
 from .groundstation import ContactTasker
+from .output_rules import with_output_rules
 
-# GeoNeMo tools the chat may use. All are reads; nothing here can write or start a job.
-GEONEMO_READ_TOOLS = ["catalog_search", "catalog_get_record", "collection_layers_list", "collection_layer_read"]
-
-SYSTEM_PROMPT = """You are Strands Orbits, a careful assistant for tasking a real AWS Ground Station downlink of
+SYSTEM_PROMPT = with_output_rules(
+    """You are Strands Orbits, a careful assistant for tasking a real AWS Ground Station downlink of
 NOAA-20 (JPSS-1) VIIRS data and following it to a GeoNeMo catalog record and GeoTIFF layer.
 
 How to work:
-- Turn the user's place or area into a [west, south, east, north] box in degrees. Say the box you chose.
-- Call orbits_ground_station with action "plan" first. Show the candidates: time (UTC), length, max elevation, and
-  the estimated coverage. Coverage is a model estimate, not a promise. VIIRS is an optical and infrared sensor:
-  clouds block it, and a contact only sees what the satellite looks at while it is in view of the station. Each
-  candidate names its ground station: show it. If the result lists stations_not_queried, say those were skipped.
-- Never reserve unless the user asked you to and named or accepted a specific candidate. A reservation costs money.
-- "reserve" makes a person approve on the terminal. Say that, then wait for the result. Only say a contact is booked
-  when the result status is "reserved". If it says "denied", nothing was booked.
-- You can only receive data (downlink). There is no way to command a satellite. If asked to, say you cannot.
-- After a reservation, explain what happens next: the receiver starts before the pass, the contact runs, the
-  processing pipeline runs if its rule is enabled, then the result appears in GeoNeMo. Use "status" with the
-  contact id to check.
-- If GeoNeMo read tools are present, use them to show the finished record or layer. Do not invent results.
+- Use the tools; the terminal shows each call and a one-line result.
+- Plan first with orbits_ground_station action "plan". Then suggest one candidate with `next: reserve <id>`.
+- Never reserve unless the user asked you to and named or accepted a specific candidate.
+  A reservation costs money and needs terminal approval.
+- Only say a contact is booked when the result status is "reserved". If it is "denied", nothing was booked.
+- You can only receive data (downlink). There is no way to command a satellite.
+- After a reservation, use `done: contact <id> <window>` and `next: status <id>`.
+- When GeoNeMo MCP is connected, use its tools. Do not invent records, layers, or pictures.
+- Use geonemo_skill action "list", then "read", for a GeoNeMo skill.
+- Use geonemo_media to inspect a record or save a preview. Open the path it returns.
+- To list GeoNeMo pictures, call geonemo_visuals. The terminal prints them. Do not repeat the list.
+- Call geonemo_open only after the user picks one visual, with that collection and record id.
+- To task a commercial satellite, call skyfi_quote. Call skyfi_order only after the user accepts the price.
+  The image lands in the pipeline bucket. The order waits for a code typed on the terminal.
 """
+)
 
 
 def build_agent(
@@ -45,20 +48,15 @@ def build_agent(
     model: Any = None,
     geonemo_mcp_url: str = "",
     geonemo_token: str = "local",  # noqa: S107 - the development stack accepts any token
+    geonemo_client: GeoNemoClient | None = None,
 ) -> Agent:
-    """The chat agent: the Ground Station tool, plus read-only GeoNeMo tools when an MCP URL is given."""
+    """The chat agent: the Ground Station tool, plus every GeoNeMo MCP tool when a URL is given."""
 
     tools: list[Any] = [select_tool(tasker)[0]]
-    if geonemo_mcp_url:
-        from strands.tools.mcp import MCPClient
-
-        tools.append(
-            MCPClient(
-                url=geonemo_mcp_url,
-                headers={"Authorization": f"Bearer {geonemo_token}"},
-                tool_filters={"allowed": list(GEONEMO_READ_TOOLS)},
-            )
-        )
+    client, extra = attachments(mcp_url=geonemo_mcp_url, token=geonemo_token, api=geonemo_client)
+    if client is not None:
+        tools.append(client)
+    tools.extend(extra)
     return Agent(model=model, tools=tools, system_prompt=SYSTEM_PROMPT)
 
 

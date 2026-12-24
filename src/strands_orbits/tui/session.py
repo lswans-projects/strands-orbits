@@ -14,13 +14,16 @@ from typing import Any
 from strands import Agent
 
 from .. import features
+from ..output_rules import with_output_rules
 from .activity import Activity
 from .console import Console, SessionInfo
 
-SIM_PROMPT = """You are Strands Orbits in simulation mode. You can describe, observe and plan passes for simulated
+SIM_PROMPT = with_output_rules(
+    """You are Strands Orbits in simulation mode. You can describe, observe and plan passes for simulated
 satellites with the orbits_sim tool. Nothing here touches AWS or a real satellite, and you cannot command a satellite.
-Say the model, the orbit record's age and the error range with every position. Do not invent results.
+Report model, age, and error range as key=value pairs. Do not invent results.
 """
+)
 
 HELP = (
     ("/help", "show this list"),
@@ -41,7 +44,7 @@ def attach(agent: Any, console: Console) -> Activity:
     return activity
 
 
-def sim_agent(model: Any, norad_id: int = 43013) -> Agent:
+def sim_agent(model: Any, norad_id: int = 43013, extra_tools: list[Any] | None = None) -> Agent:
     """A simulation-only agent: SGP4 on a fresh public orbit record. No AWS, no reservation path."""
     from ..fetcher import FeedFetcher
     from ..groundstation import replace_name
@@ -54,7 +57,16 @@ def sim_agent(model: Any, norad_id: int = 43013) -> Agent:
     name = f"NORAD-{norad_id}"
     sim = Simulation("sgp4", max_tle_age_hours=96.0)
     sim.add_satellite(name, replace_name(record, name))
-    return Agent(model=model, tools=[sim.tool], system_prompt=SIM_PROMPT, callback_handler=None)
+    prompt = SIM_PROMPT
+    names = {getattr(item, "tool_name", "") for item in extra_tools or []}
+    if "geonemo_visuals" in names:
+        prompt += (
+            "\n- To list GeoNeMo pictures, call geonemo_visuals. Do not repeat the list."
+            "\n- Call geonemo_open only after the user picks one, with its collection and record id."
+        )
+    if "skyfi_quote" in names:
+        prompt += "\n- To task a commercial satellite, call skyfi_quote, then skyfi_order only if the user accepts."
+    return Agent(model=model, tools=[sim.tool, *list(extra_tools or [])], system_prompt=prompt, callback_handler=None)
 
 
 def friendly_error(exc: BaseException) -> str:

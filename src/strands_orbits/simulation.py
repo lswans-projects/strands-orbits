@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any, ClassVar, Protocol
 
 from .backend import OrbitBackend, load_backend
+from .beacon import BeaconDecision, BeaconFrequencyGuard, BeaconReferenceDatabase
 from .communication import CommunicationModel
 from .config import OrbitsConfig
 from .errors import AnomalyDetected, PropagationError, TLEAgeExceeded
@@ -73,6 +74,8 @@ class Simulation:
         payload_model: PayloadModel | None = None,
         payload_power_watts: float = 20.0,
         communication: CommunicationModel | None = None,
+        beacon_reference: BeaconReferenceDatabase | None = None,
+        beacon_frequencies: Mapping[str, int] | None = None,
     ) -> None:
         settings = config or OrbitsConfig.from_env()
         if enable_basilisk is not None:
@@ -103,6 +106,13 @@ class Simulation:
         self._command_services: list[QueueProcessor] = []
         self._safe_mode_before_estop: bool | None = None
         self._link_available_before_estop: bool | None = None
+        self.beacon_reference = beacon_reference or BeaconReferenceDatabase()
+        self.beacon_guard = BeaconFrequencyGuard(self.beacon_reference)
+        self._beacon_frequencies: dict[str, int] = {}
+        for satellite, frequency_hz in (beacon_frequencies or {}).items():
+            if isinstance(frequency_hz, bool) or not isinstance(frequency_hz, int) or frequency_hz <= 0:
+                raise ValueError("beacon frequency must be a positive integer number of Hz")
+            self._beacon_frequencies[str(satellite)] = frequency_hz
 
     @classmethod
     def default(cls) -> Simulation:
@@ -130,6 +140,50 @@ class Simulation:
     @property
     def satellites(self) -> Mapping[str, Satellite]:
         return dict(self._satellites)
+
+    @property
+    def beacon_frequencies(self) -> Mapping[str, int]:
+        return dict(self._beacon_frequencies)
+
+    def set_beacon_frequency(
+        self,
+        satellite: str | Satellite,
+        frequency_hz: int,
+        *,
+        reference_records: int | None = None,
+    ) -> BeaconDecision:
+        """Assign a beacon frequency and optionally its reference-database count."""
+        sat = self._resolve(satellite)
+        if isinstance(frequency_hz, bool) or not isinstance(frequency_hz, int) or frequency_hz <= 0:
+            raise ValueError("beacon frequency must be a positive integer number of Hz")
+        self._beacon_frequencies[sat.name] = frequency_hz
+        sat.beacon_frequency_hz = frequency_hz
+        if reference_records is not None:
+            self.beacon_reference.set_count(frequency_hz, reference_records)
+        return self.beacon_decision(sat)
+
+    def set_beacon_reference_count(self, frequency_hz: int, count: int) -> None:
+        self.beacon_reference.set_count(frequency_hz, count)
+
+    def beacon_decision(self, satellite: str | Satellite) -> BeaconDecision:
+        sat = self._resolve(satellite)
+        return self.beacon_guard.check(sat.name, self._beacon_frequencies.get(sat.name), self._beacon_frequencies)
+
+    def _check_beacon(self, satellite: Satellite, action: Action) -> None:
+        if action.kind.strip().lower() in {"hold", "noop"}:
+            return
+        decision = self.beacon_decision(satellite)
+        if decision.allowed:
+            return
+        self.safety_log.append(
+            {
+                "event": "beacon_frequency_denied",
+                "satellite": satellite.name,
+                "code": decision.code,
+                "reason": decision.reason,
+            }
+        )
+        raise PermissionError(f"Greenlight denied {action.kind!r}: {decision.reason}")
 
     @property
     def time(self) -> datetime:
@@ -218,12 +272,25 @@ class Simulation:
         if self._time is None:
             self._time = satellite.tle.epoch
 
-    def add_satellite(self, name: str, tle: TLE | str, line2: str | None = None) -> Satellite:
+    def add_satellite(
+        self,
+        name: str,
+        tle: TLE | str,
+        line2: str | None = None,
+        *,
+        beacon_frequency_hz: int | None = None,
+        reference_records: int | None = None,
+    ) -> Satellite:
         if isinstance(tle, str):
             if line2 is None:
                 raise ValueError("line2 is required when line1 is passed as a string")
             tle = TLE(name=name, line1=tle, line2=line2)
-        return Satellite(name, tle, sim=self)
+        sat = Satellite(name, tle, sim=self)
+        if beacon_frequency_hz is not None:
+            self.set_beacon_frequency(sat, beacon_frequency_hz, reference_records=reference_records)
+        elif reference_records is not None:
+            raise ValueError("reference_records needs a beacon frequency")
+        return sat
 
     def _resolve(self, satellite: str | Satellite) -> Satellite:
         if isinstance(satellite, Satellite):
@@ -375,7 +442,7 @@ class Simulation:
         )
 
     def act(self, satellite: str | Satellite, action: Action | Mapping[str, object] | str) -> Action:
-        self._resolve(satellite)
+        sat = self._resolve(satellite)
         if self.emergency_stop.active:
             raise PermissionError("emergency stop active")
         if isinstance(action, str):
@@ -386,6 +453,7 @@ class Simulation:
             raise TypeError("action must be an Action, mapping, or command kind string")
         action.simulated = True
         action.sent = False
+        self._check_beacon(sat, action)
         if self._gate is not None:
             decision = self._gate(action)
             if decision is False or getattr(decision, "allowed", True) is False:
@@ -448,6 +516,7 @@ class Simulation:
         self._closed = True
         self.backend.close()
         self._satellites.clear()
+        self._beacon_frequencies.clear()
         if Simulation._default is self:
             Simulation._default = None
 
@@ -461,11 +530,21 @@ class Simulation:
 class Satellite:
     """One simulated satellite attached to a Simulation."""
 
-    def __init__(self, name: str, tle: TLE, *, sim: Simulation | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        tle: TLE,
+        *,
+        sim: Simulation | None = None,
+        beacon_frequency_hz: int | None = None,
+    ) -> None:
         self.name = name
         self.tle = tle
+        self.beacon_frequency_hz: int | None = None
         self.sim = sim or Simulation.default()
         self.sim._attach(self)
+        if beacon_frequency_hz is not None:
+            self.sim.set_beacon_frequency(self, beacon_frequency_hz)
 
     def observe(
         self,

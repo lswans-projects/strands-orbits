@@ -58,10 +58,27 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--scheduler-group", metavar="NAME", help="scheduler group")
     setup.add_argument("--pipeline-rule", metavar="NAME", help="EventBridge rule for the processing pipeline")
     setup.add_argument("--pipeline-state-machine-arn", metavar="ARN", help="Step Functions state machine")
-    setup.add_argument("--geonemo-url", metavar="URL", help="loopback GeoNeMo URL")
+    setup.add_argument("--geonemo-url", metavar="URL", help="loopback GeoNeMo API URL")
+    setup.add_argument("--geonemo-mcp-url", metavar="URL", help="loopback GeoNeMo MCP URL")
     setup.add_argument("--gateway-url", metavar="URL", help="Greenlight AgentCore Gateway URL")
     setup.add_argument("--grants-table", metavar="NAME", help="Greenlight grants table")
     setup.add_argument("--approver-profile", metavar="PROFILE", help="profile that writes Greenlight grants")
+    setup.add_argument(
+        "--deploy-managed-demod",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="deploy the EC2 managed demod receiver when that feature is on (default: yes)",
+    )
+    setup.add_argument("--managed-demod-vpc-id", metavar="VPC", help="VPC for the managed demod receiver")
+    setup.add_argument("--managed-demod-subnet-id", metavar="SUBNET", help="subnet for the managed demod receiver")
+    setup.add_argument("--managed-demod-bucket", metavar="BUCKET", help="S3 bucket for managed demod output")
+    setup.add_argument("--managed-demod-stack-name", metavar="NAME", help="managed demod CloudFormation stack")
+    setup.add_argument(
+        "--cspp-email",
+        metavar="EMAIL",
+        help="install CSPP SDR from SSEC with this registered email (imagery from your own pass)",
+    )
+    setup.add_argument("--cspp-dir", type=Path, metavar="FOLDER", help="install CSPP SDR from files you downloaded")
     guard = sub.add_parser("greenlight", help="the optional Greenlight guard (builds a file; deploys nothing)")
     guard_sub = guard.add_subparsers(dest="greenlight_command", required=True)
     package = guard_sub.add_parser("package", help="write the Lambda zip for the Gateway tools")
@@ -72,6 +89,43 @@ def _parser() -> argparse.ArgumentParser:
     bucket.add_argument("--region", metavar="REGION", help="AWS Region (default: saved region or us-east-2)")
     target = guard_sub.add_parser("target-config", help="print the Gateway target JSON for the Lambda")
     target.add_argument("--lambda-arn", required=True, metavar="ARN")
+    buy = sub.add_parser(
+        "purchasing", help="turn the purchasing switch on or off. Nothing that costs money runs while it is off"
+    )
+    buy_sub = buy.add_subparsers(dest="purchasing_command", required=True)
+    buy_on = buy_sub.add_parser("on", help="allow purchases for a limited time (each one still needs your approval)")
+    buy_on.add_argument("--minutes", type=int, default=60, help="how long it stays on (1 to 240, default 60)")
+    buy_sub.add_parser("off", help="stop all purchases now")
+    buy_sub.add_parser("status", help="show whether purchasing is on")
+    demod = sub.add_parser("managed-demod", help="deploy the EC2 managed demod receiver")
+    demod_sub = demod.add_subparsers(dest="managed_demod_command", required=True)
+    demod_deploy = demod_sub.add_parser("deploy", help="create or update the managed demod receiver stack")
+    demod_deploy.add_argument("--stack-name", default="", metavar="NAME", help="CloudFormation stack name")
+    demod_deploy.add_argument("--vpc-id", default="", metavar="VPC", help="VPC for the receiver")
+    demod_deploy.add_argument("--subnet-id", default="", metavar="SUBNET", help="subnet for the receiver")
+    demod_deploy.add_argument("--bucket", default="", metavar="BUCKET", help="S3 bucket for managed demod output")
+    demod_deploy.add_argument("--update", action="store_true", help="update an existing stack")
+    demod_sub.add_parser(
+        "verify",
+        help="toggle test: start the receiver, confirm it is healthy, stop it, and record the proof Greenlight needs",
+    )
+    demod_status = demod_sub.add_parser("status", help="show the saved managed demod deployment")
+    demod_status.add_argument("--json", action="store_true", help="print JSON")
+    cspp_cmd = sub.add_parser("cspp", help="install CSPP SDR (makes imagery from your own pass) into your S3 bucket")
+    cspp_sub = cspp_cmd.add_subparsers(dest="cspp_command", required=True)
+    cspp_install = cspp_sub.add_parser("install", help="sign in to SSEC with your email and stream the files to S3")
+    source = cspp_install.add_mutually_exclusive_group(required=True)
+    source.add_argument("--email", metavar="EMAIL", help="the email you registered with at SSEC (CSPP download)")
+    source.add_argument("--from-dir", type=Path, metavar="FOLDER", help="upload files you downloaded by hand instead")
+    cspp_install.add_argument("--satellite", default="j01", choices=("j01", "j02", "npp"), help="j01 = NOAA-20")
+    cspp_install.add_argument("--bucket", default="", metavar="BUCKET", help="default: the managed demod bucket")
+    cspp_install.add_argument(
+        "--prefix", default="", metavar="PREFIX", help="default: managed-demod/software/cspp-sdr/"
+    )
+    cspp_install.add_argument("--dry-run", action="store_true", help="sign in and list the files; upload nothing")
+    skyfi_cmd = sub.add_parser("skyfi", help="sign in to SkyFi so tasking can use its MCP server")
+    skyfi_sub = skyfi_cmd.add_subparsers(dest="skyfi_command", required=True)
+    skyfi_sub.add_parser("login", help="open SkyFi's sign-in page and store the access token")
     mcp = sub.add_parser("mcp", help="run one of the three MCP servers (tasking, geoprocessing, orchestration)")
     mcp.add_argument("server", choices=("tasking", "geoprocessing", "orchestration"))
     mcp.add_argument("--http", type=int, metavar="PORT", help="serve on 127.0.0.1:PORT instead of stdio")
@@ -141,6 +195,13 @@ def _live_on() -> bool:
     return os.environ.get("ORBITS_GS_LIVE", "").strip().lower() in {"1", "true", "yes"}
 
 
+def _geonemo_chat_tools() -> list[Any]:
+    from .geonemo_mcp import chat_tools
+    from .skyfi import desk_tools
+
+    return chat_tools() + desk_tools()
+
+
 def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
     from .tui import session as ui
     from .tui.console import Console, SessionInfo
@@ -177,7 +238,7 @@ def _cmd_chat(args: argparse.Namespace, out: Any) -> int:
                 "a launch director needs live Ground Station tasking. Turn it on with: "
                 "strands-orbits setup --enable ground_station"
             )
-        agent = ui.sim_agent(model)
+        agent = ui.sim_agent(model, extra_tools=_geonemo_chat_tools())
         info = SessionInfo(__version__, "simulation (no AWS, no reservations)", model=model_name)
     ui.attach(agent, console)
     if args.msg:
@@ -222,7 +283,9 @@ def _ask_text(question: str, default: str = "", *, required: bool = False) -> st
     return answer
 
 
-def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: bool, out: Any) -> tuple[bool, bool]:
+def _configure_aws(
+    args: argparse.Namespace, enabled: set[str], interactive: bool, out: Any, *, need_mission: bool = True
+) -> tuple[bool, bool]:
     """Set up the live AWS features. Returns (ground station ready, Greenlight ready).
 
     Nothing is enabled until the profile works and the settings are complete. The user's shell values are used
@@ -243,14 +306,17 @@ def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: boo
             scheduler_group=args.scheduler_group or current.scheduler_group,
             pipeline_rule=args.pipeline_rule or current.pipeline_rule,
             pipeline_state_machine_arn=args.pipeline_state_machine_arn or current.pipeline_state_machine_arn,
+            pipeline_bucket=current.pipeline_bucket,
+            pipeline_output_prefix=current.pipeline_output_prefix,
             geonemo_url=args.geonemo_url or current.geonemo_url,
+            geonemo_mcp_url=args.geonemo_mcp_url or current.geonemo_mcp_url,
             gateway_url=args.gateway_url or current.gateway_url,
             grants_table=args.grants_table or current.grants_table,
             approver_profile=args.approver_profile or current.approver_profile,
         )
         try:
             awssetup.check_profile(settings.profile, settings.region)
-            problems = awssetup.validate(settings)
+            problems = awssetup.validate(settings, need_mission=need_mission)
             if problems:
                 raise awssetup.AwsSetupError("; ".join(problems))
         except awssetup.AwsSetupError as exc:
@@ -290,21 +356,26 @@ def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: boo
     print(f"  AWS profile '{profile}' works.", file=out)
 
     mission = current.mission_profile_arn
-    if not mission:
-        found = awssetup.mission_profiles(profile, region)
-        if found:
-            print("  Mission profiles:", file=out)
-            for index, item in enumerate(found[:10], 1):
-                print(f"    {index}. {item['name']} ({item['id']})", file=out)
-            choice = _ask_text("  Choose a number, or paste a mission profile ARN", "1" if len(found) == 1 else "")
-            if choice.isdigit() and 1 <= int(choice) <= min(len(found), 10):
-                mission = found[int(choice) - 1]["arn"]
-            else:
-                mission = choice
-    if not mission:
-        mission = _ask_text("Mission profile ARN", "")
-    receiver = _ask_text("Receiver instance id (optional)", current.receiver_instance_id)
-    role = _ask_text("Scheduler role ARN for that receiver (optional)", current.scheduler_role_arn)
+    if need_mission:
+        if not mission:
+            found = awssetup.mission_profiles(profile, region)
+            if found:
+                print("  Mission profiles:", file=out)
+                for index, item in enumerate(found[:10], 1):
+                    print(f"    {index}. {item['name']} ({item['id']})", file=out)
+                choice = _ask_text("  Choose a number, or paste a mission profile ARN", "1" if len(found) == 1 else "")
+                if choice.isdigit() and 1 <= int(choice) <= min(len(found), 10):
+                    mission = found[int(choice) - 1]["arn"]
+                else:
+                    mission = choice
+        if not mission:
+            mission = _ask_text("Mission profile ARN", "")
+    if need_mission:
+        receiver = _ask_text("Receiver instance id (optional)", current.receiver_instance_id)
+        role = _ask_text("Scheduler role ARN for that receiver (optional)", current.scheduler_role_arn)
+    else:
+        receiver = current.receiver_instance_id
+        role = current.scheduler_role_arn
     settings = awssetup.AwsSettings(
         profile=profile,
         region=region,
@@ -314,19 +385,22 @@ def _configure_aws(args: argparse.Namespace, enabled: set[str], interactive: boo
         scheduler_group=current.scheduler_group,
         pipeline_rule=current.pipeline_rule,
         pipeline_state_machine_arn=current.pipeline_state_machine_arn,
+        pipeline_bucket=current.pipeline_bucket,
+        pipeline_output_prefix=current.pipeline_output_prefix,
         geonemo_url=current.geonemo_url,
+        geonemo_mcp_url=current.geonemo_mcp_url,
         gateway_url=current.gateway_url,
         grants_table=current.grants_table,
         approver_profile=current.approver_profile or profile,
     )
-    problems = awssetup.validate(settings)
+    problems = awssetup.validate(settings, need_mission=need_mission)
     if receiver and not role:
         print("  A receiver needs a scheduler role to start and stop it. The receiver setting is left off.", file=out)
         settings = awssetup.replace(settings, receiver_instance_id="")
     elif role and not receiver:
         print("  A scheduler role without a receiver is not used. The role setting is left off.", file=out)
         settings = awssetup.replace(settings, scheduler_role_arn="")
-    problems = awssetup.validate(settings)
+    problems = awssetup.validate(settings, need_mission=need_mission)
     if problems:
         print("  AWS setup is not complete: " + "; ".join(problems), file=out)
         return False, False
@@ -359,7 +433,8 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
     interactive = not args.yes and not args.enable and not args.disable
     if interactive:
         print(
-            "Choose what to turn on. The free local core is always on. Nothing here creates cloud resources.\n",
+            "Choose what to turn on. The free local core is always on. "
+            "EC2 managed demodulation deploys when it is on.\n",
             file=out,
         )
         for f in features.FEATURES:
@@ -390,11 +465,14 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
     ground_ready = "ground_station" not in resolved
     gateway_ready = "greenlight" not in resolved
     requested_greenlight = "greenlight" in resolved
-    if "ground_station" in resolved or "greenlight" in resolved:
-        ground_ready, gateway_ready = _configure_aws(args, resolved, interactive, out)
+    needs_aws = bool({"ground_station", "greenlight", "managed_demod"} & resolved)
+    if needs_aws:
+        need_mission = bool({"ground_station", "greenlight"} & resolved)
+        ground_ready, gateway_ready = _configure_aws(args, resolved, interactive, out, need_mission=need_mission)
         if not ground_ready:
             resolved.discard("greenlight")
             resolved.discard("ground_station")
+            resolved.discard("managed_demod")
             if not interactive:
                 features.save_enabled(resolved)
                 return 2
@@ -406,10 +484,41 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
             )
             resolved.discard("greenlight")
             resolved.discard("ground_station")
+            resolved.discard("managed_demod")
             if not interactive:
                 features.save_enabled(resolved)
                 return 2
     resolved = features.resolve(resolved)
+    if "managed_demod" in resolved and args.deploy_managed_demod:
+        from . import awssetup, managed_demod
+
+        if os.environ.get(managed_demod.SKIP_ENV) == "1":
+            print("Managed demod deployment skipped for this run.", file=out)
+        else:
+            settings = awssetup.load_settings()
+            if settings is None or not settings.profile:
+                print("Managed demod needs an AWS profile; run: strands-orbits setup", file=out)
+                return 2
+            try:
+                config = managed_demod.deploy(
+                    settings,
+                    stack_name=args.managed_demod_stack_name,
+                    vpc_id=args.managed_demod_vpc_id,
+                    subnet_id=args.managed_demod_subnet_id,
+                    bucket=args.managed_demod_bucket,
+                    out=lambda message: print(message, file=out),
+                )
+                if config.mission_profile_arn:
+                    settings = awssetup.replace(settings, mission_profile_arn=config.mission_profile_arn)
+                    awssetup.save_settings(settings)
+                print(f"Managed demod ready: {config.receiver_instance_id}", file=out)
+                _setup_cspp(args, interactive, out)
+            except (OrbitsError, ValueError) as exc:
+                print(f"Managed demod deploy failed: {exc}", file=out)
+                resolved.discard("managed_demod")
+                if not interactive:
+                    features.save_enabled(resolved)
+                    return 2
     path = features.save_enabled(resolved)
     print(f"Saved to {path}.", file=out)
     hint = features.install_hint(resolved)
@@ -418,11 +527,220 @@ def _cmd_setup(args: argparse.Namespace, out: Any) -> int:
     paid = [features.get(item).title for item in sorted(resolved) if features.get(item).paid]
     if paid:
         print("These can cost money once you use them: " + "; ".join(paid) + ".", file=out)
-    print("No cloud resource was created.", file=out)
+    print("Setup finished. Review any deployment messages above.", file=out)
     return 0
 
 
 _LAMBDA_ARN = re.compile(r"^arn:aws[a-z-]*:lambda:[a-z0-9-]+:\d{12}:function:[\w.-]{1,64}(:[\w$.-]+)?$")
+
+
+def _cspp_s3(region: str) -> Any:
+    """S3 client for the CSPP upload: the profile the shell names (AWS_PROFILE), else the saved one."""
+    import boto3
+
+    from . import awssetup
+
+    saved = awssetup.load_settings()
+    profile = os.environ.get("AWS_PROFILE") or (saved.profile if saved else None) or None
+    return boto3.Session(profile_name=profile, region_name=region).client("s3", region_name=region)
+
+
+def _run_cspp_install(
+    *,
+    email: str = "",
+    from_dir: Path | None = None,
+    satellite: str = "j01",
+    bucket: str = "",
+    prefix: str = "",
+    dry_run: bool = False,
+    out: Any,
+) -> int:
+    from . import cspp, managed_demod
+
+    config = managed_demod.load_config()
+    bucket = bucket or config.bucket
+    if not bucket:
+        print(
+            "No bucket yet. Deploy the receiver first: strands-orbits managed-demod deploy (or pass --bucket).",
+            file=out,
+        )
+        return 2
+    prefix = prefix or cspp.DEFAULT_PREFIX
+    say = lambda message: print(message, file=out)  # noqa: E731
+    try:
+        s3 = _cspp_s3(config.region or "us-east-2")
+        if from_dir is not None:
+            cspp.install_from_dir(from_dir, s3=s3, bucket=bucket, prefix=prefix, satellite=satellite, out=say)
+        else:
+            cspp.install(
+                email=email, s3=s3, bucket=bucket, prefix=prefix, satellite=satellite, out=say, dry_run=dry_run
+            )
+    except cspp.CsppError as exc:
+        print(f"CSPP SDR install failed: {exc}", file=out)
+        print(
+            f"To install by hand: download {', '.join(cspp.needed_files(satellite))} from {cspp.DOWNLOAD_PAGE}, "
+            "then run: strands-orbits cspp install --from-dir <folder>",
+            file=out,
+        )
+        return 2
+    if not dry_run:
+        print(f"CSPP SDR ready in s3://{bucket}/{prefix}", file=out)
+    return 0
+
+
+def _setup_cspp(args: argparse.Namespace, interactive: bool, out: Any) -> None:
+    """Part of setup: put CSPP SDR next to the receiver's data so passes become imagery. Never fails setup."""
+    from . import cspp
+
+    email, folder = getattr(args, "cspp_email", None) or "", getattr(args, "cspp_dir", None)
+    if not email and folder is None and interactive:
+        print(
+            "Imagery from your own pass needs CSPP SDR (free, GPL) from SSEC. Register an email at "
+            f"{cspp.DOWNLOAD_PAGE}; setup then fetches the files into your bucket.",
+            file=out,
+        )
+        email = _ask_text("Your SSEC email (empty to skip)")
+    if not email and folder is None:
+        print("CSPP SDR not installed yet. Later: strands-orbits cspp install --email <your SSEC email>", file=out)
+        return
+    if _run_cspp_install(email=email, from_dir=folder, out=out) != 0 and interactive and folder is None:
+        path = _ask_text("Folder with the files you downloaded by hand (empty to skip)")
+        if path:
+            _run_cspp_install(from_dir=Path(path), out=out)
+
+
+def _cmd_cspp(args: argparse.Namespace, out: Any) -> int:
+    return _run_cspp_install(
+        email=args.email or "",
+        from_dir=args.from_dir,
+        satellite=args.satellite,
+        bucket=args.bucket,
+        prefix=args.prefix,
+        dry_run=args.dry_run,
+        out=out,
+    )
+
+
+def _cmd_managed_demod(args: argparse.Namespace, out: Any) -> int:
+    from . import awssetup, managed_demod
+
+    if args.managed_demod_command == "status":
+        config = managed_demod.load_config()
+        if args.json:
+            print(json.dumps(asdict(config)), file=out)
+        else:
+            print(f"stack: {config.stack_name}", file=out)
+            print(f"region: {config.region}", file=out)
+            print(f"mission profile: {config.mission_profile_arn or '(not deployed)'}", file=out)
+            print(f"receiver: {config.receiver_instance_id or '(not deployed)'}", file=out)
+            print(f"bucket: {config.bucket or '(not deployed)'}", file=out)
+            print(f"s3 recording: {config.s3_recording_bucket or '(not deployed)'}", file=out)
+        return 0
+
+    if args.managed_demod_command == "verify":
+        return _verify_receiver(out)
+
+    saved = awssetup.load_settings()
+    if saved is None or not saved.profile:
+        print("AWS setup is not complete. Run: strands-orbits setup", file=out)
+        return 2
+    # Deploying creates IAM roles and buckets, so it uses the profile the shell names (AWS_PROFILE), not the
+    # saved least-privilege agent profile. Only the saved settings are written back.
+    settings = awssetup.from_environment(base=saved)
+    try:
+        config = managed_demod.deploy(
+            settings,
+            stack_name=args.stack_name,
+            vpc_id=args.vpc_id,
+            subnet_id=args.subnet_id,
+            bucket=args.bucket,
+            update=args.update,
+            out=lambda message: print(message, file=out),
+        )
+    except (OrbitsError, ValueError) as exc:
+        print(f"Managed demod deploy failed: {exc}", file=out)
+        return 2
+    awssetup.save_settings(awssetup.replace(saved, mission_profile_arn=config.mission_profile_arn))
+    print(f"Managed demod ready: {config.receiver_instance_id} ({config.mission_profile_arn})", file=out)
+    return 0
+
+
+def _cmd_purchasing(args: argparse.Namespace, out: Any) -> int:
+    """The purchasing switch. It is written with your own profile, never the agent's."""
+    from . import awssetup
+    from .purchasing import (
+        LocalSwitch,
+        PurchasingError,
+        status_from_store,
+        turn_off_in_store,
+        turn_on_in_store,
+    )
+
+    local = LocalSwitch()
+    settings = awssetup.load_settings()
+    store = None
+    if settings is not None and settings.grants_table and settings.approver_profile:
+        import boto3
+
+        from .grants import DynamoGrants
+
+        session = boto3.Session(profile_name=settings.approver_profile, region_name=settings.region)
+        store = DynamoGrants(settings.grants_table, client=session.client("dynamodb"))
+    who = os.environ.get("USER", "person")
+    try:
+        if args.purchasing_command == "on":
+            result = local.on(args.minutes)
+            if store is not None:
+                turn_on_in_store(store, who, args.minutes)
+            print(f"done: {result.detail}. Each purchase still shows its price and needs your approval.", file=out)
+        elif args.purchasing_command == "off":
+            result = local.off()
+            if store is not None:
+                turn_off_in_store(store, who)
+            print(f"done: {result.detail}", file=out)
+        else:
+            mine = local.status()
+            print(f"this computer: {mine.detail}", file=out)
+            if store is not None:
+                import time
+
+                print(f"greenlight: {status_from_store(store, time.time()).detail}", file=out)
+    except PurchasingError as exc:
+        print(f"failed: {exc}", file=out)
+        return 2
+    return 0
+
+
+def _verify_receiver(out: Any) -> int:
+    """Run the toggle test with the person's own profile, because the agent profile cannot write the proof."""
+    import boto3
+
+    from . import awssetup, managed_demod
+    from .grants import DynamoGrants
+    from .readiness import toggle_test
+
+    settings = awssetup.load_settings()
+    config = managed_demod.load_config()
+    if settings is None or not settings.approver_profile or not settings.grants_table:
+        print("Greenlight setup is not complete. Run: strands-orbits setup --enable greenlight", file=out)
+        return 2
+    if not config.receiver_instance_id:
+        print("No managed demod receiver is designated. Run: strands-orbits managed-demod deploy", file=out)
+        return 2
+    # The approver role cannot touch EC2 or SSM, so the shell's profile (AWS_PROFILE) is used when it is set.
+    session = boto3.Session(
+        profile_name=os.environ.get("AWS_PROFILE") or settings.approver_profile, region_name=settings.region
+    )
+    result = toggle_test(
+        session.client("ec2"),
+        session.client("ssm"),
+        DynamoGrants(settings.grants_table, client=session.client("dynamodb")),
+        config.receiver_instance_id,
+        settings.approver_profile,
+        say=lambda message: print(message, file=out),
+    )
+    print(("done: " if result.ready else "failed: ") + result.detail, file=out)
+    return 0 if result.ready else 1
 
 
 def _cmd_greenlight(args: argparse.Namespace, out: Any) -> int:
@@ -459,9 +777,16 @@ def _cmd_greenlight(args: argparse.Namespace, out: Any) -> int:
         raise DirectorError(f"{target} already exists; choose another name")
     here = Path(__file__).parent
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
-        for name in ("gateway_lambda.py", "grants.py"):
+        for name in ("gateway_lambda.py", "grants.py", "destination.py", "readiness.py", "purchasing.py"):
             bundle.write(here / name, name)
     print(f"Wrote {target} (handler: gateway_lambda.handler). Nothing was uploaded or deployed.", file=out)
+    return 0
+
+
+def _cmd_skyfi(args: argparse.Namespace, out: Any) -> int:
+    from .skyfi import login
+
+    print(login(), file=out)
     return 0
 
 
@@ -562,12 +887,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "setup": _cmd_setup,
         "features": _cmd_features,
         "greenlight": _cmd_greenlight,
+        "managed-demod": _cmd_managed_demod,
+        "purchasing": _cmd_purchasing,
+        "cspp": _cmd_cspp,
+        "skyfi": _cmd_skyfi,
         "mcp": _cmd_mcp,
         "monitor": _cmd_monitor,
         "skill": _cmd_skill,
     }
     try:
-        if args.command in {"chat", "plan"}:
+        if args.command in {"chat", "plan", "mcp"}:
             features.apply_environment()
         return handlers[args.command](args, sys.stdout)
     except (OrbitsError, ValueError) as exc:

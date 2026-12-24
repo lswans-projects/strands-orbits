@@ -94,16 +94,31 @@ class BucketTest(unittest.TestCase):
     def test_cli_prints_the_upload_command(self):
         out = io.StringIO()
         with (
-            mock.patch("strands_orbits.awssetup.from_environment", return_value=AwsSettings(
-                profile="agent", approver_profile="approver", region="us-east-2")),
-            mock.patch("strands_orbits.greenlight_bucket.create_code_bucket", return_value={
-                "bucket": "orbits-code-123", "region": "us-east-2", "created": True,
-            }) as create,
+            mock.patch(
+                "strands_orbits.awssetup.from_environment",
+                return_value=AwsSettings(profile="agent", approver_profile="approver", region="us-east-2"),
+            ),
+            mock.patch(
+                "strands_orbits.greenlight_bucket.create_code_bucket",
+                return_value={
+                    "bucket": "orbits-code-123",
+                    "region": "us-east-2",
+                    "created": True,
+                },
+            ) as create,
             mock.patch("sys.stdout", out),
         ):
-            self.assertEqual(cli.main([
-                "greenlight", "create-bucket", "--bucket", "orbits-code-123",
-            ]), 0)
+            self.assertEqual(
+                cli.main(
+                    [
+                        "greenlight",
+                        "create-bucket",
+                        "--bucket",
+                        "orbits-code-123",
+                    ]
+                ),
+                0,
+            )
         create.assert_called_once_with("orbits-code-123", profile="approver", region="us-east-2")
         text = out.getvalue()
         self.assertIn("s3://orbits-code-123", text)

@@ -23,6 +23,7 @@ from strands_orbits.groundstation import (
     trim_window,
     verify_downlink_only,
 )
+from strands_orbits.purchasing import PurchasingStatus
 
 ACCOUNT = "111122223333"
 PROFILE_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -43,7 +44,10 @@ GOOD_PROFILE = {
     "minimumViableContactDurationSeconds": 180,
     "contactPrePassDurationSeconds": 240,
     "contactPostPassDurationSeconds": 180,
-    "dataflowEdges": [[config("antenna-downlink-demod-decode"), config("dataflow-endpoint")]],
+    "dataflowEdges": [
+        [config("antenna-downlink-demod-decode"), config("dataflow-endpoint")],
+        [config("antenna-downlink"), config("s3-recording")],
+    ],
 }
 
 
@@ -66,6 +70,7 @@ def settings(**changes: Any) -> GroundStationSettings:
         "pipeline_rule_name": "jpss1-pipeline-ContactCompletedRule",
         "pipeline_state_machine_arn": f"arn:aws:states:us-east-2:{ACCOUNT}:stateMachine:jpss1-pipeline",
         "live": True,
+        "contact_rate_usd_per_minute": 3.0,
     }
     base.update(changes)
     return GroundStationSettings(**base)
@@ -95,6 +100,17 @@ class FakeGroundStation:
         if missionProfileId != PROFILE_ID:
             raise KeyError(missionProfileId)
         return self.profile
+
+    def get_config(self, configType: str, configId: str) -> dict[str, Any]:
+        bucket = "aws-groundstation-demod-test"
+        return {
+            "configData": {
+                "s3RecordingConfig": {
+                    "bucketArn": f"arn:aws:s3:::{bucket}",
+                    "roleArn": f"arn:aws:iam::{ACCOUNT}:role/r",
+                }
+            }
+        }
 
     def list_satellites(self, **kw: Any) -> dict[str, Any]:
         return {"satellites": [{"noradSatelliteID": 43013, "satelliteArn": SAT_ARN}]}
@@ -132,6 +148,18 @@ class FakeScheduler:
 
     def delete_schedule(self, Name: str, GroupName: str) -> dict[str, Any]:
         self.deleted.append(Name)
+        return {}
+
+
+class SwitchOn:
+    """A purchasing switch that is on, so the tests reach the approval step."""
+
+    def status(self) -> PurchasingStatus:
+        return PurchasingStatus(True, "purchasing is on")
+
+
+class FakeS3:
+    def head_bucket(self, Bucket: str) -> dict[str, Any]:
         return {}
 
 
@@ -191,9 +219,10 @@ def make_tasker(
     scheduler: FakeScheduler | None = None,
     now: datetime = NOW,
 ) -> tuple[ContactTasker, AwsClients, ScriptedApprover]:
-    clients = AwsClients(gs, scheduler or FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn())
+    clients = AwsClients(gs, scheduler or FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn(), FakeS3())
     chosen = approver or ScriptedApprover()
     tasker = build_tasker(cfg or settings(), approver=chosen, clients=clients, tle=fake_tle(), now=lambda: now)
+    tasker.purchasing = SwitchOn()
     return tasker, clients, chosen
 
 
@@ -220,7 +249,7 @@ class SettingsAndGuardsTest(unittest.TestCase):
 
         fetcher = FlakyFetcher()
         messages = []
-        clients = AwsClients(FakeGroundStation(), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn())
+        clients = AwsClients(FakeGroundStation(), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn(), FakeS3())
         with mock.patch("strands_orbits.fetcher.time.sleep", lambda _seconds: None):
             build_tasker(settings(), clients=clients, fetcher=fetcher, status=messages.append)
         self.assertEqual(fetcher.calls, 3)
@@ -264,10 +293,12 @@ class SettingsAndGuardsTest(unittest.TestCase):
 
     def test_a_tasker_will_not_build_for_an_uplink_profile_or_the_wrong_satellite(self) -> None:
         uplink = {"dataflowEdges": [[config("antenna-uplink-echo"), config("dataflow-endpoint")]]}
-        bad = AwsClients(FakeGroundStation(profile=uplink), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn())
+        bad = AwsClients(
+            FakeGroundStation(profile=uplink), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn(), FakeS3()
+        )
         with self.assertRaises(GroundStationError):
             build_tasker(settings(), approver=ScriptedApprover(), clients=bad, tle=fake_tle())
-        good = AwsClients(FakeGroundStation(), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn())
+        good = AwsClients(FakeGroundStation(), FakeScheduler(), FakeEc2(), FakeEvents(), FakeSfn(), FakeS3())
         with self.assertRaisesRegex(GroundStationError, "different satellite"):
             build_tasker(settings(), approver=ScriptedApprover(), clients=good, tle=fake_tle(25544))
 
@@ -354,7 +385,8 @@ class ReserveTest(unittest.TestCase):
         summary, code, ttl = approver.calls[0]
         self.assertEqual(len(code), 6)
         self.assertIn("downlink only", summary)
-        self.assertIn("per contact minute", summary)
+        self.assertIn("COST WARNING", summary)
+        self.assertIn("$27.00", summary)
         self.assertIn("ENABLE EventBridge rule", summary)
         self.assertIn("m5.4xlarge", summary)
         start_schedule, stop_schedule = self.scheduler.created
@@ -472,10 +504,18 @@ class StatusTest(unittest.TestCase):
         tasker, clients, _a = make_tasker(FakeGroundStation(), cfg=settings())
         clients.stepfunctions.describe_execution = lambda **_kw: {
             "input": json.dumps({"contactId": CONTACT_ID}),
-            "output": json.dumps({"detail": {"geonemo": {"gkb": {
-                "status": "PUBLISHED",
-                "response": json.dumps({"artifact_id": "gkb_TEST", "console": "/gkb/gkb_TEST"}),
-            }}}}),
+            "output": json.dumps(
+                {
+                    "detail": {
+                        "geonemo": {
+                            "gkb": {
+                                "status": "PUBLISHED",
+                                "response": json.dumps({"artifact_id": "gkb_TEST", "console": "/gkb/gkb_TEST"}),
+                            }
+                        }
+                    }
+                }
+            ),
         }
         out = tasker.status(CONTACT_ID)
         self.assertEqual(out["pipeline"]["gkb_console"], "/gkb/gkb_TEST")
@@ -642,10 +682,12 @@ class ChatTest(unittest.TestCase):
         with mock.patch.dict("os.environ", env):
             self.assertEqual(main(["--launch-director", "agent.py", "--msg", "hi"]), 2)
 
-    def test_only_read_tools_are_allowed_from_geonemo(self) -> None:
-        from strands_orbits.chat import GEONEMO_READ_TOOLS
+    def test_geonemo_mcp_passes_every_tool_and_stays_on_loopback(self) -> None:
+        from strands_orbits.errors import ConfigError
+        from strands_orbits.geonemo_mcp import mcp_client
 
-        for name in GEONEMO_READ_TOOLS:
-            self.assertFalse(
-                any(word in name for word in ("start", "publish", "submit", "create", "cancel", "commit")), name
-            )
+        client = mcp_client("http://127.0.0.1:8201/mcp", "local")
+        self.assertIsNone(client._tool_filters)
+        for url in ("https://example.com/mcp", "http://10.0.0.5:8201/mcp"):
+            with self.assertRaises(ConfigError):
+                mcp_client(url, "local")
